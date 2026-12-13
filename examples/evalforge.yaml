@@ -1,0 +1,44 @@
+# Declarative EvalForge CI Suite Configuration
+# Run locally or in GitHub Actions:
+#   evalforge run-config examples/evalforge.yaml --fail-on-regression
+
+suites:
+  - name: "RAG Policy Groundedness CI Gate"
+    dataset: "rag-policy-qa"
+    prompt: "rag-policy-assistant"
+    provider: "mock"
+    model: "evalforge-frontier-v2"
+    min_pass_rate: 0.80
+    graders:
+      - type: "context_grounding"
+        name: "Context Grounding"
+        weight: 1.5
+        threshold: 0.65
+      - type: "cosine_similarity"
+        name: "Semantic Similarity"
+        weight: 1.5
+        threshold: 0.72
+      - type: "pii_guardrail"
+        name: "PII Guardrail"
+        weight: 1.0
+        threshold: 1.0
+      - type: "llm_judge"
+        name: "LLM Rubric Judge"
+        weight: 1.5
+        threshold: 0.75
+
+  - name: "Invoice Structured JSON Schema Gate"
+    dataset: "invoice-json-extraction"
+    prompt: "invoice-extractor"
+    provider: "mock"
+    model: "evalforge-frontier-v2"
+    min_pass_rate: 0.80
+    graders:
+      - type: "json_schema"
+        name: "Strict JSON Schema"
+        weight: 2.0
+        threshold: 1.0
+      - type: "token_f1"
+        name: "Field Token F1"
+        weight: 1.0
+        threshold: 0.75

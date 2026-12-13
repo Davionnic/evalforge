@@ -1,0 +1,299 @@
+"""Typer + Rich CLI for running LLM evals, diffing runs, and gating CI/CD pipelines."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import typer
+import uvicorn
+import yaml
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from evalforge.db.models import Dataset, EvalResult, EvalRun, PromptTemplate
+from evalforge.db.session import get_session_factory, init_db
+from evalforge.engine.comparator import compare_runs
+from evalforge.engine.runner import EvalRunner
+from evalforge.engine.seed import seed_demo_data_sync
+
+app = typer.Typer(
+    name="evalforge",
+    help="EvalForge — LLM Evaluation, Benchmarking & Regression Testing CLI.",
+    no_args_is_help=True,
+)
+console = Console()
+
+
+def _ensure_db(db_url: str | None = None) -> None:
+    init_db(db_url)
+
+
+@app.command()
+def seed(
+    db_url: str | None = typer.Option(None, "--db-url", help="Override SQLAlchemy database URL."),
+    no_runs: bool = typer.Option(False, "--no-runs", help="Seed datasets/prompts only without running evals."),
+) -> None:
+    """Initialize database and populate realistic AI engineering benchmark suites."""
+    _ensure_db(db_url)
+    with get_session_factory()() as db:
+        seeded = seed_demo_data_sync(db, run_initial_evals=not no_runs)
+    if seeded:
+        console.print("[green]Seeded demo datasets, prompts, and baseline evaluation runs.[/green]")
+    else:
+        console.print("[yellow]Database already contains data; skipped seeding.[/yellow]")
+
+
+@app.command("list-runs")
+def list_runs(
+    limit: int = typer.Option(20, "--limit", "-n", help="Maximum runs to display."),
+    db_url: str | None = typer.Option(None, "--db-url", help="Override database URL."),
+) -> None:
+    """Display recent evaluation runs with pass rates, latency percentiles, and costs."""
+    _ensure_db(db_url)
+    with get_session_factory()() as db:
+        runs = list(
+            db.scalars(
+                select(EvalRun)
+                .options(selectinload(EvalRun.dataset), selectinload(EvalRun.prompt))
+                .order_by(EvalRun.id.desc())
+                .limit(limit)
+            ).all()
+        )
+
+    table = Table(title="EvalForge Runs", show_lines=False)
+    table.add_column("ID", style="cyan", justify="right")
+    table.add_column("Run Name", style="bold")
+    table.add_column("Dataset")
+    table.add_column("Model")
+    table.add_column("Pass Rate", justify="right")
+    table.add_column("Avg Score", justify="right")
+    table.add_column("p95 (ms)", justify="right")
+    table.add_column("Cost ($)", justify="right")
+
+    for r in runs:
+        pct = f"{r.pass_rate * 100:.1f}%"
+        color = "green" if r.pass_rate >= 0.85 else "yellow" if r.pass_rate >= 0.6 else "red"
+        table.add_row(
+            str(r.id),
+            r.name,
+            r.dataset.name if r.dataset else "-",
+            f"{r.provider}/{r.model}",
+            f"[{color}]{pct}[/{color}] ({r.passed_cases}/{r.total_cases})",
+            f"{r.avg_score:.3f}",
+            f"{r.p95_latency_ms:.1f}",
+            f"${r.total_cost_usd:.5f}",
+        )
+    console.print(table)
+
+
+@app.command()
+def run(
+    dataset: str = typer.Option(..., "--dataset", "-d", help="Dataset name."),
+    prompt: str = typer.Option(..., "--prompt", "-p", help="Prompt template slug."),
+    prompt_version: int | None = typer.Option(None, "--prompt-version", help="Specific prompt version (defaults to latest)."),
+    provider: str = typer.Option("mock", "--provider", help="LLM provider: mock, openai, anthropic, gemini, ollama."),
+    model: str = typer.Option("evalforge-frontier-v2", "--model", "-m", help="Model identifier."),
+    name: str | None = typer.Option(None, "--name", help="Custom name for this evaluation run."),
+    min_pass_rate: float | None = typer.Option(None, "--min-pass-rate", help="CI gate: fail with exit code 1 if pass rate < threshold (0..1)."),
+    baseline_id: int | None = typer.Option(None, "--baseline-id", help="Compare against a baseline run ID after completion."),
+    fail_on_regression: bool = typer.Option(False, "--fail-on-regression", help="Exit with code 1 if regressions vs baseline are detected."),
+    db_url: str | None = typer.Option(None, "--db-url", help="Override database URL."),
+) -> None:
+    """Execute an evaluation run and optionally enforce CI pass-rate or regression gates."""
+    _ensure_db(db_url)
+    with get_session_factory()() as db:
+        ds = db.scalar(
+            select(Dataset).options(selectinload(Dataset.cases)).where(Dataset.name == dataset)
+        )
+        if not ds:
+            console.print(f"[red]Dataset '{dataset}' not found.[/red]")
+            raise typer.Exit(code=2)
+
+        stmt = select(PromptTemplate).where(PromptTemplate.slug == prompt)
+        if prompt_version is not None:
+            stmt = stmt.where(PromptTemplate.version == prompt_version)
+        else:
+            stmt = stmt.order_by(PromptTemplate.version.desc())
+        tmpl = db.scalar(stmt)
+        if not tmpl:
+            console.print(f"[red]Prompt '{prompt}' not found.[/red]")
+            raise typer.Exit(code=2)
+
+        run_name = name or f"{dataset} · {model} (prompt v{tmpl.version})"
+        runner = EvalRunner()
+        eval_run = asyncio.run(
+            runner.execute_run(
+                db,
+                name=run_name,
+                dataset=ds,
+                prompt=tmpl,
+                provider_name=provider,
+                model=model,
+            )
+        )
+
+        console.print(
+            Panel.fit(
+                f"[bold]Run #{eval_run.id}[/bold] — {eval_run.name}\n"
+                f"Pass Rate: [bold]{eval_run.pass_rate * 100:.1f}%[/bold] "
+                f"({eval_run.passed_cases}/{eval_run.total_cases})  |  "
+                f"Avg Score: {eval_run.avg_score:.3f}  |  "
+                f"p95 Latency: {eval_run.p95_latency_ms:.1f}ms  |  "
+                f"Cost: ${eval_run.total_cost_usd:.6f}",
+                title="Evaluation Complete",
+            )
+        )
+
+        if min_pass_rate is not None and eval_run.pass_rate < min_pass_rate:
+            console.print(
+                f"[red]CI Gate Failed: pass rate {eval_run.pass_rate:.2%} "
+                f"< required {min_pass_rate:.2%}.[/red]"
+            )
+            raise typer.Exit(code=1)
+
+        if baseline_id is not None:
+            _print_diff_and_gate(db, baseline_id, eval_run.id, fail_on_regression)
+
+
+@app.command("run-config")
+def run_config(
+    config_path: Path = typer.Argument(..., exists=True, readable=True, help="Path to evalforge YAML config."),
+    fail_on_regression: bool = typer.Option(False, "--fail-on-regression", help="Exit 1 if min_pass_rate fails."),
+    db_url: str | None = typer.Option(None, "--db-url", help="Override database URL."),
+) -> None:
+    """Run a declarative YAML evaluation suite (ideal for GitHub Actions CI)."""
+    _ensure_db(db_url)
+    cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    suites = cfg.get("suites", [])
+    if not suites:
+        console.print("[red]No 'suites' defined in YAML config.[/red]")
+        raise typer.Exit(code=2)
+
+    any_failed = False
+    with get_session_factory()() as db:
+        seed_demo_data_sync(db, run_initial_evals=False)
+        runner = EvalRunner()
+        for suite in suites:
+            ds = db.scalar(
+                select(Dataset)
+                .options(selectinload(Dataset.cases))
+                .where(Dataset.name == suite["dataset"])
+            )
+            tmpl = db.scalar(
+                select(PromptTemplate)
+                .where(PromptTemplate.slug == suite["prompt"])
+                .order_by(PromptTemplate.version.desc())
+            )
+            if not ds or not tmpl:
+                console.print(f"[red]Skipping suite '{suite.get('name')}': dataset/prompt missing.[/red]")
+                any_failed = True
+                continue
+
+            eval_run = asyncio.run(
+                runner.execute_run(
+                    db,
+                    name=suite.get("name", f"{ds.name} CI"),
+                    dataset=ds,
+                    prompt=tmpl,
+                    provider_name=suite.get("provider", "mock"),
+                    model=suite.get("model", "evalforge-frontier-v2"),
+                    grader_configs=suite.get("graders"),
+                )
+            )
+            threshold = float(suite.get("min_pass_rate", 0.0))
+            ok = eval_run.pass_rate >= threshold
+            badge = "[green]PASS[/green]" if ok else "[red]FAIL[/red]"
+            console.print(
+                f"{badge}  {eval_run.name}: {eval_run.pass_rate * 100:.1f}% "
+                f"(threshold {threshold * 100:.1f}%) | p95={eval_run.p95_latency_ms:.1f}ms"
+            )
+            if not ok:
+                any_failed = True
+
+    if any_failed and fail_on_regression:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def diff(
+    baseline_id: int = typer.Argument(..., help="Baseline run ID."),
+    candidate_id: int = typer.Argument(..., help="Candidate run ID."),
+    fail_on_regression: bool = typer.Option(False, "--fail-on-regression", help="Exit 1 when regressions exist."),
+    db_url: str | None = typer.Option(None, "--db-url", help="Override database URL."),
+) -> None:
+    """Compare a baseline run against a candidate run and highlight regressions."""
+    _ensure_db(db_url)
+    with get_session_factory()() as db:
+        _print_diff_and_gate(db, baseline_id, candidate_id, fail_on_regression)
+
+
+def _print_diff_and_gate(db, baseline_id: int, candidate_id: int, fail_on_regression: bool) -> None:
+    def _load(run_id: int) -> EvalRun | None:
+        return db.scalar(
+            select(EvalRun)
+            .options(
+                selectinload(EvalRun.dataset),
+                selectinload(EvalRun.prompt),
+                selectinload(EvalRun.results).selectinload(EvalResult.test_case),
+            )
+            .where(EvalRun.id == run_id)
+        )
+
+    baseline = _load(baseline_id)
+    candidate = _load(candidate_id)
+    if not baseline or not candidate:
+        console.print("[red]One or both run IDs were not found.[/red]")
+        raise typer.Exit(code=2)
+
+    report = compare_runs(baseline, candidate)
+
+    table = Table(title=f"Diff: Run #{baseline_id} → Run #{candidate_id}")
+    table.add_column("Test Case", style="bold")
+    table.add_column("Baseline", justify="right")
+    table.add_column("Candidate", justify="right")
+    table.add_column("Delta", justify="right")
+    table.add_column("Status")
+
+    status_styles = {
+        "regression": "[red]REGRESSION[/red]",
+        "improvement": "[green]IMPROVED[/green]",
+        "unchanged_pass": "[dim]PASS[/dim]",
+        "unchanged_fail": "[yellow]STILL FAIL[/yellow]",
+    }
+    for d in report.case_diffs:
+        sign = "+" if d.score_delta >= 0 else ""
+        table.add_row(
+            d.test_case_name,
+            f"{d.baseline_score:.2f}",
+            f"{d.candidate_score:.2f}",
+            f"{sign}{d.score_delta:.2f}",
+            status_styles.get(d.status, d.status),
+        )
+    console.print(table)
+    console.print(
+        f"Pass Rate Delta: {report.pass_rate_delta:+.1%} | "
+        f"Regressions: {report.regressions_count} | "
+        f"Improvements: {report.improvements_count}"
+    )
+
+    if fail_on_regression and report.has_regression:
+        console.print("[red]Regression detected — failing CI gate.[/red]")
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def serve(
+    host: str = typer.Option("0.0.0.0", "--host"),
+    port: int = typer.Option(8000, "--port"),
+    reload: bool = typer.Option(False, "--reload"),
+) -> None:
+    """Start the EvalForge FastAPI backend server."""
+    uvicorn.run("evalforge.api.main:app", host=host, port=port, reload=reload)
+
+
+if __name__ == "__main__":
+    app()
