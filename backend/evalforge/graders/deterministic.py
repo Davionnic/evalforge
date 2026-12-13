@@ -1,0 +1,148 @@
+"""Deterministic, schema, and SLA budget graders."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+import jsonschema
+
+from evalforge.graders.base import BaseGrader, GraderContext, GraderOutput
+
+
+class ExactMatchGrader(BaseGrader):
+    """Checks exact equality against expected_output (with optional case/whitespace normalization)."""
+
+    grader_type = "exact_match"
+
+    async def grade(self, ctx: GraderContext) -> GraderOutput:
+        if ctx.expected_output is None:
+            return self._result(1.0, "No expected_output defined; skipped.")
+
+        case_sensitive = bool(self.params.get("case_sensitive", False))
+        strip_ws = bool(self.params.get("strip", True))
+
+        actual = ctx.actual_output.strip() if strip_ws else ctx.actual_output
+        expected = ctx.expected_output.strip() if strip_ws else ctx.expected_output
+        if not case_sensitive:
+            actual = actual.lower()
+            expected = expected.lower()
+
+        if actual == expected:
+            return self._result(1.0, "Exact match with expected output.")
+        return self._result(0.0, f"Mismatch: expected '{ctx.expected_output[:80]}'.")
+
+
+class ContainsGrader(BaseGrader):
+    """Verifies that the model output contains required keywords or substrings."""
+
+    grader_type = "contains"
+
+    async def grade(self, ctx: GraderContext) -> GraderOutput:
+        substrings: list[str] = list(self.params.get("substrings", []))
+        if not substrings and ctx.expected_output:
+            substrings = [ctx.expected_output]
+        if not substrings:
+            return self._result(1.0, "No required substrings configured.")
+
+        case_sensitive = bool(self.params.get("case_sensitive", False))
+        haystack = ctx.actual_output if case_sensitive else ctx.actual_output.lower()
+
+        matched = []
+        missing = []
+        for needle in substrings:
+            target = needle if case_sensitive else needle.lower()
+            if target in haystack:
+                matched.append(needle)
+            else:
+                missing.append(needle)
+
+        score = len(matched) / len(substrings)
+        if not missing:
+            return self._result(score, f"Matched all {len(substrings)} required substring(s).")
+        return self._result(score, f"Missing substring(s): {', '.join(missing[:5])}.")
+
+
+class RegexGrader(BaseGrader):
+    """Checks whether the model output matches a configured regular expression."""
+
+    grader_type = "regex"
+
+    async def grade(self, ctx: GraderContext) -> GraderOutput:
+        pattern = str(self.params.get("pattern", ""))
+        if not pattern:
+            return self._result(0.0, "Regex grader requires a non-empty 'pattern' parameter.")
+
+        flags = 0 if self.params.get("case_sensitive", False) else re.IGNORECASE
+        if re.search(pattern, ctx.actual_output, flags=flags):
+            return self._result(1.0, f"Output matched pattern /{pattern}/.")
+        return self._result(0.0, f"Output did not match pattern /{pattern}/.")
+
+
+class JsonSchemaGrader(BaseGrader):
+    """Validates that the output is valid JSON conforming to expected_schema or param schema."""
+
+    grader_type = "json_schema"
+
+    async def grade(self, ctx: GraderContext) -> GraderOutput:
+        raw = ctx.actual_output.strip()
+        allow_markdown_fence = bool(self.params.get("allow_markdown_fence", False))
+
+        if allow_markdown_fence and raw.startswith("```"):
+            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+
+        try:
+            parsed: Any = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return self._result(0.0, f"Invalid JSON output: {exc.msg} (pos {exc.pos}).")
+
+        schema = self.params.get("schema") or ctx.expected_schema
+        if not schema:
+            return self._result(1.0, "Valid JSON output (no schema constraints specified).")
+
+        try:
+            jsonschema.validate(instance=parsed, schema=schema)
+            return self._result(1.0, "Valid JSON conforming strictly to target JSON Schema.")
+        except jsonschema.ValidationError as exc:
+            path = ".".join(str(p) for p in exc.absolute_path) or "<root>"
+            return self._result(0.35, f"JSON schema violation at '{path}': {exc.message}")
+
+
+class LatencyBudgetGrader(BaseGrader):
+    """Scores response latency against an SLA budget in milliseconds."""
+
+    grader_type = "latency_budget"
+
+    async def grade(self, ctx: GraderContext) -> GraderOutput:
+        max_ms = float(self.params.get("max_ms", 1500.0))
+        if ctx.latency_ms <= max_ms:
+            return self._result(
+                1.0, f"Latency {ctx.latency_ms:.1f}ms within {max_ms:.0f}ms SLA budget."
+            )
+        # Smooth linear decay up to 2x budget
+        ratio = max(0.0, 1.0 - (ctx.latency_ms - max_ms) / max(1.0, max_ms))
+        return self._result(
+            ratio,
+            f"Latency {ctx.latency_ms:.1f}ms exceeded {max_ms:.0f}ms SLA budget.",
+            passed=False,
+        )
+
+
+class CostBudgetGrader(BaseGrader):
+    """Enforces a maximum per-request USD cost ceiling."""
+
+    grader_type = "cost_budget"
+
+    async def grade(self, ctx: GraderContext) -> GraderOutput:
+        max_usd = float(self.params.get("max_usd", 0.01))
+        if ctx.cost_usd <= max_usd:
+            return self._result(
+                1.0, f"Cost ${ctx.cost_usd:.6f} within ${max_usd:.6f} budget."
+            )
+        ratio = max(0.0, 1.0 - (ctx.cost_usd - max_usd) / max(1e-9, max_usd))
+        return self._result(
+            ratio,
+            f"Cost ${ctx.cost_usd:.6f} exceeded ${max_usd:.6f} budget.",
+            passed=False,
+        )
