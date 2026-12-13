@@ -81,14 +81,17 @@ class MockLLMProvider(LLMProvider):
 
         # Determine quality tier based on model + prompt engineering quality
         if request.model == "evalforge-frontier-v2":
-            miss_mod = 13 if is_strict_prompt else 7
-            should_miss = (seed % miss_mod) == 0 and "edge" in case_name.lower()
+            should_miss = (not is_strict_prompt) and ("edge" in case_name.lower())
         elif request.model == "evalforge-fast-mini":
-            miss_mod = 4 if is_strict_prompt else 3
-            should_miss = (seed % miss_mod) == 0
+            should_miss = ("edge" in case_name.lower()) or ((seed % 5) == 0)
         else:  # evalforge-legacy-v1
-            miss_mod = 3 if is_strict_prompt else 2
-            should_miss = (seed % miss_mod) == 0
+            should_miss = (
+                ("edge" in case_name.lower())
+                or ("refund" in case_name.lower())
+                or ("sla" in case_name.lower())
+                or ("overage" in case_name.lower())
+                or ((seed % 3) == 0)
+            )
 
         # JSON / Structured Extraction mode
         if expected_schema is not None or (

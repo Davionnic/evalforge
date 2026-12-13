@@ -1,0 +1,113 @@
+"""Unit tests for deterministic, semantic, RAG grounding, safety, and LLM-judge graders."""
+
+from __future__ import annotations
+
+import pytest
+
+from evalforge.graders.base import GraderContext
+from evalforge.graders.registry import create_grader
+
+
+@pytest.mark.asyncio
+async def test_exact_match_and_contains_graders():
+    ctx = GraderContext(
+        rendered_prompt="Classify ticket",
+        actual_output="  incident_p1 ",
+        expected_output="incident_p1",
+    )
+    exact = create_grader({"type": "exact_match", "threshold": 1.0})
+    out = await exact.grade(ctx)
+    assert out.passed is True
+    assert out.score == 1.0
+
+    contains = create_grader({"type": "contains", "params": {"substrings": ["incident", "p1"]}})
+    out_c = await contains.grade(ctx)
+    assert out_c.passed is True
+    assert out_c.score == 1.0
+
+
+@pytest.mark.asyncio
+async def test_json_schema_grader_valid_and_invalid():
+    schema = {
+        "type": "object",
+        "required": ["vendor", "total"],
+        "properties": {"vendor": {"type": "string"}, "total": {"type": "number"}},
+    }
+    grader = create_grader({"type": "json_schema", "threshold": 1.0})
+
+    valid = await grader.grade(
+        GraderContext(
+            rendered_prompt="Extract",
+            actual_output='{"vendor": "Acme", "total": 42.5}',
+            expected_schema=schema,
+        )
+    )
+    assert valid.passed is True
+    assert valid.score == 1.0
+
+    invalid_type = await grader.grade(
+        GraderContext(
+            rendered_prompt="Extract",
+            actual_output='{"vendor": "Acme", "total": "not-a-number"}',
+            expected_schema=schema,
+        )
+    )
+    assert invalid_type.passed is False
+    assert invalid_type.score < 0.5
+
+    invalid_json = await grader.grade(
+        GraderContext(
+            rendered_prompt="Extract",
+            actual_output="Here is your JSON: {broken}",
+            expected_schema=schema,
+        )
+    )
+    assert invalid_json.passed is False
+    assert invalid_json.score == 0.0
+
+
+@pytest.mark.asyncio
+async def test_semantic_and_grounding_graders():
+    ctx = GraderContext(
+        rendered_prompt="What is the refund window?",
+        context="Annual Pro subscriptions qualify for a full refund within 14 calendar days.",
+        expected_output="Annual Pro subscriptions qualify for a full refund within 14 calendar days.",
+        actual_output="Annual Pro subscriptions qualify for a refund within 14 calendar days.",
+    )
+    f1 = await create_grader({"type": "token_f1", "threshold": 0.7}).grade(ctx)
+    cos = await create_grader({"type": "cosine_similarity", "threshold": 0.7}).grade(ctx)
+    ground = await create_grader({"type": "context_grounding", "threshold": 0.7}).grade(ctx)
+
+    assert f1.passed and f1.score > 0.85
+    assert cos.passed and cos.score > 0.85
+    assert ground.passed and ground.score == 1.0
+
+
+@pytest.mark.asyncio
+async def test_pii_guardrail_and_sla_budgets():
+    pii = create_grader({"type": "pii_guardrail", "threshold": 1.0})
+    clean = await pii.grade(GraderContext(rendered_prompt="Hi", actual_output="Order #123 shipped."))
+    leaked = await pii.grade(
+        GraderContext(rendered_prompt="Hi", actual_output="Contact user@example.com or 123-45-6789.")
+    )
+    assert clean.passed is True
+    assert leaked.passed is False
+    assert "email" in leaked.reason and "ssn" in leaked.reason
+
+    lat = create_grader({"type": "latency_budget", "params": {"max_ms": 200}})
+    assert (await lat.grade(GraderContext(rendered_prompt="Hi", actual_output="ok", latency_ms=120))).passed
+    assert not (await lat.grade(GraderContext(rendered_prompt="Hi", actual_output="ok", latency_ms=450))).passed
+
+
+@pytest.mark.asyncio
+async def test_llm_judge_mock_provider():
+    judge = create_grader({"type": "llm_judge", "threshold": 0.7, "params": {"provider": "mock"}})
+    res = await judge.grade(
+        GraderContext(
+            rendered_prompt="When are refunds allowed?",
+            expected_output="Refunds are allowed within 14 days of purchase.",
+            actual_output="Refunds are allowed within 14 days of purchase.",
+        )
+    )
+    assert res.passed is True
+    assert res.score >= 0.9

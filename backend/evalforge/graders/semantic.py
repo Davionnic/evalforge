@@ -12,6 +12,7 @@ _STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "has", "have",
     "in", "is", "it", "its", "of", "on", "or", "that", "the", "to", "was", "were",
     "will", "with", "this", "these", "those", "can", "may", "not", "you", "your",
+    "only", "provided", "context", "lists", "supported", "based", "if", "when",
 }
 
 _PII_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
