@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 import typer
 import uvicorn
 import yaml
-from rich.console import Console
+from rich.console import Console, ConsoleDimensions
 from rich.panel import Panel
 from rich.table import Table
 from sqlalchemy import select
@@ -25,7 +26,43 @@ app = typer.Typer(
     help="EvalForge — LLM Evaluation, Benchmarking & Regression Testing CLI.",
     no_args_is_help=True,
 )
-console = Console()
+
+
+class _CliConsole(Console):
+    """Rich console that honours COLUMNS/LINES even when TERM=dumb.
+
+    Rich treats TERM=dumb as a fixed 80x25 terminal and ignores COLUMNS, so tables
+    in CI logs or dumb terminals were squeezed to 80 columns and truncated names
+    with an ellipsis even when a wider COLUMNS was requested. Table layout reads
+    ``console.size``, so ``size`` is overridden here; ``width`` and ``height``
+    are derived from ``size`` by Rich.
+    """
+
+    @staticmethod
+    def _env_dimension(name: str) -> int | None:
+        raw = os.environ.get(name, "").strip()
+        if raw.isdigit() and int(raw) > 0:
+            return int(raw)
+        return None
+
+    @property
+    def size(self) -> ConsoleDimensions:
+        base = super().size
+        if not self.is_dumb_terminal or (self._width is not None and self._height is not None):
+            return base
+        width = self._env_dimension("COLUMNS") if self._width is None else None
+        height = self._env_dimension("LINES") if self._height is None else None
+        return ConsoleDimensions(
+            width if width is not None else base.width,
+            height if height is not None else base.height,
+        )
+
+    @size.setter
+    def size(self, new_size: tuple[int, int]) -> None:
+        self._width, self._height = new_size
+
+
+console = _CliConsole()
 
 
 def _ensure_db(db_url: str | None = None) -> None:
