@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any
 
@@ -158,7 +159,13 @@ class LatencyBudgetGrader(BaseGrader):
     grader_type = "latency_budget"
 
     async def grade(self, ctx: GraderContext) -> GraderOutput:
-        max_ms = float(self.params.get("max_ms", 1500.0))
+        max_ms = _parse_limit(self.params.get("max_ms", 1500.0))
+        if max_ms is None:
+            return self._result(
+                0.0,
+                f"Latency budget 'max_ms' must be a non-negative number, got {self.params.get('max_ms')!r}.",
+                passed=False,
+            )
         if ctx.latency_ms <= max_ms:
             return self._result(
                 1.0, f"Latency {ctx.latency_ms:.1f}ms within {max_ms:.0f}ms SLA budget."
@@ -178,7 +185,13 @@ class CostBudgetGrader(BaseGrader):
     grader_type = "cost_budget"
 
     async def grade(self, ctx: GraderContext) -> GraderOutput:
-        max_usd = float(self.params.get("max_usd", 0.01))
+        max_usd = _parse_limit(self.params.get("max_usd", 0.01))
+        if max_usd is None:
+            return self._result(
+                0.0,
+                f"Cost budget 'max_usd' must be a non-negative number, got {self.params.get('max_usd')!r}.",
+                passed=False,
+            )
         if ctx.cost_usd <= max_usd:
             return self._result(
                 1.0, f"Cost ${ctx.cost_usd:.6f} within ${max_usd:.6f} budget."
@@ -189,3 +202,18 @@ class CostBudgetGrader(BaseGrader):
             f"Cost ${ctx.cost_usd:.6f} exceeded ${max_usd:.6f} budget.",
             passed=False,
         )
+
+
+def _parse_limit(value: Any) -> float | None:
+    """Parse a budget limit; return None when it is not a finite, non-negative number."""
+
+
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        limit = float(value)
+    except ValueError:
+        return None
+    if not math.isfinite(limit) or limit < 0:
+        return None
+    return limit
