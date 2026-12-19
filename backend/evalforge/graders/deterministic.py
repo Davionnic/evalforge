@@ -40,9 +40,20 @@ class ContainsGrader(BaseGrader):
     grader_type = "contains"
 
     async def grade(self, ctx: GraderContext) -> GraderOutput:
-        substrings: list[str] = list(self.params.get("substrings", []))
-        if not substrings and ctx.expected_output:
-            substrings = [ctx.expected_output]
+        raw = self.params.get("substrings")
+        if raw is None or raw == [] or raw == "":
+            raw = [ctx.expected_output] if ctx.expected_output else []
+
+        normalized = _normalize_substrings(raw)
+        if normalized is None:
+            # Bad configuration is reported as a grader failure instead of
+            # crashing the run (which used to leave the run marked failed).
+            return self._result(
+                0.0,
+                "Contains grader 'substrings' must be a string or a list of strings/numbers.",
+                passed=False,
+            )
+        substrings = normalized
         if not substrings:
             return self._result(1.0, "No required substrings configured.")
 
@@ -62,6 +73,32 @@ class ContainsGrader(BaseGrader):
         if not missing:
             return self._result(score, f"Matched all {len(substrings)} required substring(s).")
         return self._result(score, f"Missing substring(s): {', '.join(missing[:5])}.")
+
+
+def _normalize_substrings(raw: Any) -> list[str] | None:
+    """Coerce the contains grader config into a list of strings.
+
+    A bare string is one substring (not a sequence of characters), and numbers
+    are compared by their string form. Returns None for unsupported shapes.
+    """
+    if isinstance(raw, str):
+        items: list[Any] = [raw]
+    elif isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        items = [raw]
+    elif isinstance(raw, (list, tuple)):
+        items = list(raw)
+    else:
+        return None
+
+    result: list[str] = []
+    for item in items:
+        if isinstance(item, str):
+            result.append(item)
+        elif isinstance(item, (int, float)) and not isinstance(item, bool):
+            result.append(str(item))
+        else:
+            return None
+    return result
 
 
 class RegexGrader(BaseGrader):
