@@ -24,7 +24,7 @@ def list_prompts(slug: str | None = None, db: Session = Depends(get_db)) -> list
     stmt = select(PromptTemplate).order_by(PromptTemplate.slug.asc(), PromptTemplate.version.desc())
     if slug:
         stmt = stmt.where(PromptTemplate.slug == slug)
-    return list(db.scalars(stmt).all())
+    return [PromptOut.model_validate(p) for p in db.scalars(stmt).all()]
 
 
 @router.post("", response_model=PromptOut, status_code=status.HTTP_201_CREATED)
@@ -48,7 +48,7 @@ def create_prompt(payload: PromptCreate, db: Session = Depends(get_db)) -> Promp
     db.add(prompt)
     db.commit()
     db.refresh(prompt)
-    return prompt
+    return PromptOut.model_validate(prompt)
 
 
 @router.post("/preview", response_model=PromptPreviewResponse)
@@ -68,7 +68,7 @@ def get_prompt(prompt_id: int, db: Session = Depends(get_db)) -> PromptOut:
     prompt = db.get(PromptTemplate, prompt_id)
     if not prompt:
         raise HTTPException(status_code=404, detail="Prompt template not found.")
-    return prompt
+    return PromptOut.model_validate(prompt)
 
 
 @router.delete("/{prompt_id}", status_code=status.HTTP_204_NO_CONTENT)
