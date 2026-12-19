@@ -75,7 +75,13 @@ class RegexGrader(BaseGrader):
             return self._result(0.0, "Regex grader requires a non-empty 'pattern' parameter.")
 
         flags = 0 if self.params.get("case_sensitive", False) else re.IGNORECASE
-        if re.search(pattern, ctx.actual_output, flags=flags):
+        try:
+            matched = re.search(pattern, ctx.actual_output, flags=flags)
+        except re.error as exc:
+            # A broken pattern is a configuration mistake, not a model failure.
+            # Report it as a grader error instead of crashing the whole run.
+            return self._result(0.0, f"Invalid regex pattern /{pattern}/: {exc}.", passed=False)
+        if matched:
             return self._result(1.0, f"Output matched pattern /{pattern}/.")
         return self._result(0.0, f"Output did not match pattern /{pattern}/.")
 
