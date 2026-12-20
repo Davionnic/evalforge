@@ -157,14 +157,35 @@ def import_jsonl(
         if not isinstance(row, dict):
             raise HTTPException(status_code=422, detail=f"Line {idx} must be a JSON object.")
 
+        input_vars = row.get("input_vars") if "input_vars" in row else row.get("input", {})
+        if input_vars is None:
+            input_vars = {}
+        if not isinstance(input_vars, dict):
+            raise HTTPException(
+                status_code=422, detail=f"Line {idx}: 'input_vars' must be a JSON object."
+            )
+
+        metadata_json = (
+            row.get("metadata") if "metadata" in row else row.get("metadata_json", {})
+        )
+        if metadata_json is None:
+            metadata_json = {}
+        if not isinstance(metadata_json, dict):
+            raise HTTPException(
+                status_code=422, detail=f"Line {idx}: 'metadata' must be a JSON object."
+            )
+
+        expected_output = (
+            row["expected_output"] if "expected_output" in row else row.get("expected")
+        )
         tc = TestCase(
             dataset_id=dataset_id,
             name=str(row.get("name") or f"Imported Case #{idx}"),
-            input_vars=row.get("input_vars") or row.get("input") or {},
-            expected_output=row.get("expected_output") or row.get("expected"),
+            input_vars=input_vars,
+            expected_output=expected_output,
             expected_schema=row.get("expected_schema"),
             context=row.get("context"),
-            metadata_json=row.get("metadata") or row.get("metadata_json") or {},
+            metadata_json=metadata_json,
         )
         db.add(tc)
         created.append(tc)
