@@ -42,3 +42,10 @@ def test_import_jsonl_preserves_empty_string_expected_output(api_client: TestCli
     )
     assert resp.status_code == 200
     assert resp.json()["cases"][0]["expected_output"] == ""
+
+
+def test_export_jsonl_empty_dataset_returns_empty_body(api_client: TestClient) -> None:
+    ds_id = _create_dataset(api_client, "ds-empty-export")
+    resp = api_client.get(f"/api/datasets/{ds_id}/export-jsonl")
+    assert resp.status_code == 200
+    assert resp.text == ""

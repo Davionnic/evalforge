@@ -220,4 +220,5 @@ def export_jsonl(dataset_id: int, db: Session = Depends(get_db)) -> Response:
         )
         for c in ds.cases
     ]
-    return Response(content="\n".join(lines) + "\n", media_type="application/x-ndjson")
+    content = "\n".join(lines) + "\n" if lines else ""
+    return Response(content=content, media_type="application/x-ndjson")
