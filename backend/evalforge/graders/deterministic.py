@@ -148,6 +148,10 @@ class JsonSchemaGrader(BaseGrader):
         try:
             jsonschema.validate(instance=parsed, schema=schema)
             return self._result(1.0, "Valid JSON conforming strictly to target JSON Schema.")
+        except jsonschema.SchemaError as exc:
+            return self._result(
+                0.0, f"Invalid JSON schema configuration: {exc.message}", passed=False
+            )
         except jsonschema.ValidationError as exc:
             path = ".".join(str(p) for p in exc.absolute_path) or "<root>"
             return self._result(0.35, f"JSON schema violation at '{path}': {exc.message}")
