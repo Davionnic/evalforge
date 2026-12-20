@@ -58,3 +58,12 @@ def test_run_with_invalid_regex_completes_instead_of_500(api_client: TestClient)
     assert [r["status"] for r in runs] == ["completed"]
 
 
+async def test_missing_or_non_string_regex_pattern_fails_without_coercing():
+    for bad in (None, "", 123, ["abc"]):
+        grader = create_grader({"type": "regex", "params": {"pattern": bad}})
+        out = await grader.grade(GraderContext(rendered_prompt="", actual_output="None 123 abc"))
+        assert out.passed is False
+        assert out.score == 0.0
+        assert "non-empty string 'pattern'" in out.reason
+
+

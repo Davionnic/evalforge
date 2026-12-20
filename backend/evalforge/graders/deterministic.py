@@ -108,9 +108,14 @@ class RegexGrader(BaseGrader):
     grader_type = "regex"
 
     async def grade(self, ctx: GraderContext) -> GraderOutput:
-        pattern = str(self.params.get("pattern", ""))
-        if not pattern:
-            return self._result(0.0, "Regex grader requires a non-empty 'pattern' parameter.")
+        raw_pattern = self.params.get("pattern")
+        if not isinstance(raw_pattern, str) or not raw_pattern:
+            return self._result(
+                0.0,
+                "Regex grader requires a non-empty string 'pattern' parameter.",
+                passed=False,
+            )
+        pattern = raw_pattern
 
         flags = 0 if self.params.get("case_sensitive", False) else re.IGNORECASE
         try:
