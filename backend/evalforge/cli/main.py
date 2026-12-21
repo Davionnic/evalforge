@@ -205,8 +205,11 @@ def run_config(
     """Run a declarative YAML evaluation suite (ideal for GitHub Actions CI)."""
     _ensure_db(db_url)
     cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(cfg, dict):
+        console.print("[red]YAML config must be a mapping containing 'suites'.[/red]")
+        raise typer.Exit(code=2)
     suites = cfg.get("suites", [])
-    if not suites:
+    if not isinstance(suites, list) or not suites:
         console.print("[red]No 'suites' defined in YAML config.[/red]")
         raise typer.Exit(code=2)
 
@@ -230,17 +233,22 @@ def run_config(
                 any_failed = True
                 continue
 
-            eval_run = asyncio.run(
-                runner.execute_run(
-                    db,
-                    name=suite.get("name", f"{ds.name} CI"),
-                    dataset=ds,
-                    prompt=tmpl,
-                    provider_name=suite.get("provider", "mock"),
-                    model=suite.get("model", "evalforge-frontier-v2"),
-                    grader_configs=suite.get("graders"),
+            try:
+                eval_run = asyncio.run(
+                    runner.execute_run(
+                        db,
+                        name=suite.get("name", f"{ds.name} CI"),
+                        dataset=ds,
+                        prompt=tmpl,
+                        provider_name=suite.get("provider", "mock"),
+                        model=suite.get("model", "evalforge-frontier-v2"),
+                        grader_configs=suite.get("graders"),
+                    )
                 )
-            )
+            except (ValueError, ProviderError) as exc:
+                console.print(f"[red]Suite '{suite.get('name', ds.name)}' failed: {exc}[/red]")
+                any_failed = True
+                continue
             threshold = float(suite.get("min_pass_rate", 0.0))
             ok = eval_run.pass_rate >= threshold
             badge = "[green]PASS[/green]" if ok else "[red]FAIL[/red]"
@@ -284,6 +292,9 @@ def _print_diff_and_gate(db, baseline_id: int, candidate_id: int, fail_on_regres
     candidate = _load(candidate_id)
     if not baseline or not candidate:
         console.print("[red]One or both run IDs were not found.[/red]")
+        raise typer.Exit(code=2)
+    if baseline.dataset_id != candidate.dataset_id:
+        console.print("[red]Cannot compare runs from different datasets.[/red]")
         raise typer.Exit(code=2)
 
     report = compare_runs(baseline, candidate)
