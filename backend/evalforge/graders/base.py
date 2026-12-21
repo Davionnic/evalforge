@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
@@ -69,7 +70,8 @@ class BaseGrader(ABC):
         """Evaluate the model output and return a structured score."""
 
     def _result(self, score: float, reason: str, passed: bool | None = None) -> GraderOutput:
-        clamped = max(0.0, min(1.0, float(score)))
+        raw_score = float(score)
+        clamped = 0.0 if not math.isfinite(raw_score) else max(0.0, min(1.0, raw_score))
         did_pass = clamped >= self.threshold if passed is None else passed
         return GraderOutput(
             name=self.name,

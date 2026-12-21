@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 
 from evalforge.graders.base import BaseGrader, GraderContext, GraderOutput
@@ -67,11 +68,22 @@ class LLMJudgeGrader(BaseGrader):
             cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE).strip()
         try:
             data = json.loads(cleaned)
-            score = float(data.get("score", 0.0))
-            reason = str(data.get("reason", "No rationale returned."))
-            return score, reason
-        except (json.JSONDecodeError, ValueError, TypeError):
+        except json.JSONDecodeError:
             # Fallback: extract first floating-point number in [0, 1]
             match = re.search(r"\b(0(?:\.\d+)?|1(?:\.0+)?)\b", cleaned)
             score = float(match.group(1)) if match else 0.0
             return score, cleaned[:160] or "Unable to parse judge JSON verdict."
+
+        if not isinstance(data, dict):
+            return 0.0, "Judge verdict JSON must be an object."
+        raw_score = data.get("score", 0.0)
+        if isinstance(raw_score, bool):
+            return 0.0, "Judge score must be numeric, not boolean."
+        try:
+            score = float(raw_score)
+        except (ValueError, TypeError):
+            return 0.0, "Judge score must be numeric."
+        if not math.isfinite(score):
+            return 0.0, "Judge score must be finite."
+        reason = str(data.get("reason", "No rationale returned."))
+        return score, reason
