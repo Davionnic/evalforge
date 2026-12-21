@@ -178,13 +178,27 @@ def import_jsonl(
         expected_output = (
             row["expected_output"] if "expected_output" in row else row.get("expected")
         )
+        if expected_output is not None and not isinstance(expected_output, str):
+            raise HTTPException(
+                status_code=422, detail=f"Line {idx}: 'expected_output' must be a string or null."
+            )
+        expected_schema = row.get("expected_schema")
+        if expected_schema is not None and not isinstance(expected_schema, dict):
+            raise HTTPException(
+                status_code=422, detail=f"Line {idx}: 'expected_schema' must be a JSON object or null."
+            )
+        context = row.get("context")
+        if context is not None and not isinstance(context, str):
+            raise HTTPException(
+                status_code=422, detail=f"Line {idx}: 'context' must be a string or null."
+            )
         tc = TestCase(
             dataset_id=dataset_id,
             name=str(row.get("name") or f"Imported Case #{idx}"),
             input_vars=input_vars,
             expected_output=expected_output,
-            expected_schema=row.get("expected_schema"),
-            context=row.get("context"),
+            expected_schema=expected_schema,
+            context=context,
             metadata_json=metadata_json,
         )
         db.add(tc)
