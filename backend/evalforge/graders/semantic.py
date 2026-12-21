@@ -128,7 +128,13 @@ class PIIGuardrailGrader(BaseGrader):
     grader_type = "pii_guardrail"
 
     async def grade(self, ctx: GraderContext) -> GraderOutput:
-        allowed_types = set(self.params.get("allow_types", []))
+        raw_allowed = self.params.get("allow_types", [])
+        if isinstance(raw_allowed, str):
+            allowed_types = {raw_allowed}
+        elif isinstance(raw_allowed, (list, tuple, set)):
+            allowed_types = {item for item in raw_allowed if isinstance(item, str)}
+        else:
+            return self._result(0.0, "Invalid 'allow_types' parameter; expected string or list of strings.", passed=False)
         findings: list[str] = []
         for label, pattern in _PII_PATTERNS:
             if label in allowed_types:

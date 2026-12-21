@@ -44,11 +44,19 @@ def create_grader(config: dict[str, Any]) -> BaseGrader:
         supported = ", ".join(sorted(GRADER_REGISTRY))
         raise ValueError(f"Unknown grader type '{grader_type}'. Supported: {supported}")
 
+    raw_params = config.get("params")
+    if raw_params is None:
+        params: dict[str, Any] = {}
+    elif isinstance(raw_params, dict):
+        params = dict(raw_params)
+    else:
+        raise ValueError(f"Grader '{grader_type}' params must be an object.")
+
     return cls(
         name=config.get("name") or grader_type,
         weight=float(config.get("weight", 1.0)),
         threshold=float(config.get("threshold", 0.7)),
-        params=dict(config.get("params") or {}),
+        params=params,
     )
 
 
