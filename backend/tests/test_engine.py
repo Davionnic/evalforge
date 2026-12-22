@@ -96,3 +96,63 @@ async def test_runner_and_regression_comparator(db_session: Session):
     reverse_diff = compare_runs(_load(candidate.id), _load(baseline.id))
     assert reverse_diff.has_regression is True
     assert reverse_diff.regressions_count >= 1
+
+
+def test_compare_runs_flags_score_drop_on_still_passing_case():
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    now = datetime.now(timezone.utc)
+
+    def _make_run(run_id: int, results: list[object]) -> EvalRun:
+        return SimpleNamespace(
+            id=run_id,
+            name=f"run-{run_id}",
+            dataset_id=1,
+            dataset=SimpleNamespace(name="ds"),
+            prompt_id=1,
+            prompt=SimpleNamespace(name="p", version=1),
+            provider="mock",
+            model="m",
+            temperature=0.0,
+            max_tokens=100,
+            grader_configs=[],
+            status="completed",
+            total_cases=len(results),
+            passed_cases=sum(1 for r in results if r.passed),
+            pass_rate=sum(1 for r in results if r.passed) / len(results),
+            avg_score=sum(r.overall_score for r in results) / len(results),
+            avg_latency_ms=10.0,
+            p50_latency_ms=10.0,
+            p95_latency_ms=10.0,
+            total_prompt_tokens=10,
+            total_completion_tokens=10,
+            total_cost_usd=0.0,
+            error_message=None,
+            created_at=now,
+            completed_at=now,
+            results=results,
+        )
+
+    def _make_res(tc_id: int, passed: bool, score: float) -> object:
+        return SimpleNamespace(
+            test_case_id=tc_id,
+            test_case=SimpleNamespace(name=f"tc-{tc_id}", expected_output="ok"),
+            actual_output="ok",
+            passed=passed,
+            overall_score=score,
+            latency_ms=10.0,
+        )
+
+    # Case 1: both pass, but score dropped by 0.24 (> 0.05 tolerance) -> regression
+    # Case 2: fail -> pass even with negative score delta -> improvement
+    baseline = _make_run(1, [_make_res(1, True, 1.0), _make_res(2, False, 0.8)])
+    candidate = _make_run(2, [_make_res(1, True, 0.76), _make_res(2, True, 0.7)])
+
+    diff = compare_runs(baseline, candidate)
+    by_id = {d.test_case_id: d for d in diff.case_diffs}
+    assert by_id[1].status == "regression"
+    assert by_id[2].status == "improvement"
+    assert diff.regressions_count == 1
+    assert diff.improvements_count == 1
+    assert diff.has_regression is True

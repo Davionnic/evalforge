@@ -65,7 +65,9 @@ def compare_runs(
         c = candidate_by_case[case_id]
         delta = round(c.overall_score - b.overall_score, 4)
 
-        if (b.passed and not c.passed) or (delta < -score_regression_tolerance and not c.passed):
+        if (b.passed and not c.passed) or (
+            delta < -score_regression_tolerance and (b.passed or not c.passed)
+        ):
             status = "regression"
             regressions += 1
         elif (not b.passed and c.passed) or (delta > score_regression_tolerance and c.passed):
