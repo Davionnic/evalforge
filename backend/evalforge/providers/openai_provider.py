@@ -50,10 +50,13 @@ class OpenAIProvider(LLMProvider):
         }
 
         start = time.perf_counter()
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            resp = await client.post(
-                f"{self.base_url}/chat/completions", json=payload, headers=headers
-            )
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.post(
+                    f"{self.base_url}/chat/completions", json=payload, headers=headers
+                )
+        except httpx.RequestError as exc:
+            raise ProviderError(f"OpenAI request failed: {exc}") from exc
         latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
 
         if resp.status_code >= 400:

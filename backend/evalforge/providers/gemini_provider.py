@@ -46,8 +46,11 @@ class GeminiProvider(LLMProvider):
             payload["systemInstruction"] = {"parts": [{"text": request.system_prompt}]}
 
         start = time.perf_counter()
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            resp = await client.post(url, json=payload)
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.post(url, json=payload)
+        except httpx.RequestError as exc:
+            raise ProviderError(f"Gemini request failed: {exc}") from exc
         latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
 
         if resp.status_code >= 400:
