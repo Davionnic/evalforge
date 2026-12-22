@@ -70,3 +70,23 @@ def test_cli_seed_run_diff_and_yaml_gate(tmp_path: Path):
         app, ["run-config", str(yaml_path), "--fail-on-regression", "--db-url", db_url]
     )
     assert res_yaml.exit_code == 0
+
+
+def test_cli_run_config_handles_provider_or_value_error_without_name_error(tmp_path: Path):
+    db_url = f"sqlite:///{tmp_path / 'cli_err.db'}"
+    bad_yaml = tmp_path / "bad.yaml"
+    bad_yaml.write_text(
+        "suites:\n"
+        "  - name: unknown-provider\n"
+        "    dataset: rag-policy-qa\n"
+        "    prompt: rag-policy-assistant\n"
+        "    provider: nonexistent\n"
+        "    min_pass_rate: 0.5\n",
+        encoding="utf-8",
+    )
+    res = runner.invoke(
+        app, ["run-config", str(bad_yaml), "--fail-on-regression", "--db-url", db_url]
+    )
+    assert res.exit_code == 1
+    assert "NameError" not in res.stdout
+    assert "Suite 'unknown-provider' failed:" in res.stdout

@@ -20,6 +20,7 @@ from evalforge.db.session import get_session_factory, init_db
 from evalforge.engine.comparator import compare_runs
 from evalforge.engine.runner import EvalRunner
 from evalforge.engine.seed import seed_demo_data_sync
+from evalforge.providers.base import ProviderError
 
 app = typer.Typer(
     name="evalforge",
