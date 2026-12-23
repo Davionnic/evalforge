@@ -33,8 +33,12 @@ class GeminiProvider(LLMProvider):
 
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{request.model}:generateContent?key={self.api_key}"
+            f"{request.model}:generateContent"
         )
+        headers = {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
         payload: dict[str, object] = {
             "contents": [{"role": "user", "parts": [{"text": request.user_prompt}]}],
             "generationConfig": {
@@ -48,7 +52,7 @@ class GeminiProvider(LLMProvider):
         start = time.perf_counter()
         try:
             async with httpx.AsyncClient(timeout=60.0) as client:
-                resp = await client.post(url, json=payload)
+                resp = await client.post(url, json=payload, headers=headers)
         except httpx.RequestError as exc:
             raise ProviderError(f"Gemini request failed: {exc}") from exc
         latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
