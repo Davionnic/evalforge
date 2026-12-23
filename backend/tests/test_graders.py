@@ -115,6 +115,7 @@ async def test_llm_judge_mock_provider():
 
 def test_create_grader_validates_config_shape_weight_and_threshold():
     from pydantic import ValidationError
+
     from evalforge.schemas.runs import GraderConfig
 
     with pytest.raises(ValueError, match="object"):

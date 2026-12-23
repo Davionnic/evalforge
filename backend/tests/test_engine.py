@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -99,10 +101,10 @@ async def test_runner_and_regression_comparator(db_session: Session):
 
 
 def test_compare_runs_flags_score_drop_on_still_passing_case():
-    from datetime import datetime, timezone
+    from datetime import datetime
     from types import SimpleNamespace
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     def _make_run(run_id: int, results: list[object]) -> EvalRun:
         return SimpleNamespace(
