@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from evalforge.graders.base import BaseGrader
@@ -36,13 +37,32 @@ GRADER_REGISTRY: dict[str, type[BaseGrader]] = {
 }
 
 
+def _validate_finite_number(value: Any, field_name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"Grader {field_name} must be a finite number.")
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError(f"Grader {field_name} must be a finite number.")
+    return parsed
+
+
 def create_grader(config: dict[str, Any]) -> BaseGrader:
     """Instantiate a grader from a serialized config dictionary."""
+    if not isinstance(config, dict):
+        raise ValueError("Grader config must be an object.")
     grader_type = str(config.get("type", "")).strip().lower()
     cls = GRADER_REGISTRY.get(grader_type)
     if cls is None:
         supported = ", ".join(sorted(GRADER_REGISTRY))
         raise ValueError(f"Unknown grader type '{grader_type}'. Supported: {supported}")
+
+    weight = _validate_finite_number(config.get("weight", 1.0), "weight")
+    if weight <= 0.0:
+        raise ValueError(f"Grader '{grader_type}' weight must be greater than 0.")
+
+    threshold = _validate_finite_number(config.get("threshold", 0.7), "threshold")
+    if not (0.0 <= threshold <= 1.0):
+        raise ValueError(f"Grader '{grader_type}' threshold must be between 0.0 and 1.0.")
 
     raw_params = config.get("params")
     if raw_params is None:
@@ -54,8 +74,8 @@ def create_grader(config: dict[str, Any]) -> BaseGrader:
 
     return cls(
         name=config.get("name") or grader_type,
-        weight=float(config.get("weight", 1.0)),
-        threshold=float(config.get("threshold", 0.7)),
+        weight=weight,
+        threshold=threshold,
         params=params,
     )
 

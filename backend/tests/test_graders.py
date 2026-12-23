@@ -111,3 +111,22 @@ async def test_llm_judge_mock_provider():
     )
     assert res.passed is True
     assert res.score >= 0.9
+
+
+def test_create_grader_validates_config_shape_weight_and_threshold():
+    from pydantic import ValidationError
+    from evalforge.schemas.runs import GraderConfig
+
+    with pytest.raises(ValueError, match="object"):
+        create_grader("exact_match")  # type: ignore[arg-type]
+    for bad_weight in (0, -1.0, True, "bad", float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            create_grader({"type": "exact_match", "weight": bad_weight})
+    for bad_threshold in (-0.1, 1.1, False, "bad", float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            create_grader({"type": "exact_match", "threshold": bad_threshold})
+    for bad in (float("nan"), float("inf")):
+        with pytest.raises(ValidationError):
+            GraderConfig(type="exact_match", weight=bad)
+        with pytest.raises(ValidationError):
+            GraderConfig(type="exact_match", threshold=bad)

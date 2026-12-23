@@ -11,8 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class GraderConfig(BaseModel):
     type: str = Field(..., description="Registered grader identifier")
     name: str | None = None
-    weight: float = Field(default=1.0, gt=0.0)
-    threshold: float = Field(default=0.7, ge=0.0, le=1.0)
+    weight: float = Field(default=1.0, gt=0.0, allow_inf_nan=False)
+    threshold: float = Field(default=0.7, ge=0.0, le=1.0, allow_inf_nan=False)
     params: dict[str, Any] = Field(default_factory=dict)
 
 
