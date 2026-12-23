@@ -53,10 +53,18 @@ class OllamaProvider(LLMProvider):
         if resp.status_code >= 400:
             raise ProviderError(f"Ollama API error ({resp.status_code}): {resp.text[:300]}")
 
-        data = resp.json()
-        content = data.get("message", {}).get("content", "")
-        prompt_tokens = int(data.get("prompt_eval_count") or estimate_tokens(request.user_prompt))
-        completion_tokens = int(data.get("eval_count") or estimate_tokens(content))
+        try:
+            data = resp.json()
+            if not isinstance(data, dict):
+                raise ValueError("Response payload must be a JSON object")
+            message = data.get("message") or {}
+            if not isinstance(message, dict):
+                raise ValueError("Response message must be an object")
+            content = message.get("content") or ""
+            prompt_tokens = int(data.get("prompt_eval_count") or estimate_tokens(request.user_prompt))
+            completion_tokens = int(data.get("eval_count") or estimate_tokens(content))
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ProviderError(f"Ollama returned malformed response: {exc}") from exc
 
         return GenerationResponse(
             content=content,

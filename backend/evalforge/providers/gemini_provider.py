@@ -60,13 +60,24 @@ class GeminiProvider(LLMProvider):
         if resp.status_code >= 400:
             raise ProviderError(f"Gemini API error ({resp.status_code}): {resp.text[:300]}")
 
-        data = resp.json()
-        candidates = data.get("candidates", [])
-        parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
-        content = "".join(p.get("text", "") for p in parts)
-        usage = data.get("usageMetadata", {})
-        prompt_tokens = int(usage.get("promptTokenCount") or estimate_tokens(request.user_prompt))
-        completion_tokens = int(usage.get("candidatesTokenCount") or estimate_tokens(content))
+        try:
+            data = resp.json()
+            if not isinstance(data, dict):
+                raise ValueError("Response payload must be a JSON object")
+            candidates = data.get("candidates")
+            if not isinstance(candidates, list):
+                raise ValueError("Response missing candidates list")
+            parts = (
+                ((candidates[0].get("content") or {}).get("parts") or [])
+                if candidates
+                else []
+            )
+            content = "".join((p.get("text") or "") for p in parts if isinstance(p, dict))
+            usage = data.get("usageMetadata") or {}
+            prompt_tokens = int(usage.get("promptTokenCount") or estimate_tokens(request.user_prompt))
+            completion_tokens = int(usage.get("candidatesTokenCount") or estimate_tokens(content))
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ProviderError(f"Gemini returned malformed response: {exc}") from exc
         cost_usd = estimate_cost_usd(request.model, prompt_tokens, completion_tokens)
 
         return GenerationResponse(

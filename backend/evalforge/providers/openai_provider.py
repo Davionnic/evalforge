@@ -62,11 +62,17 @@ class OpenAIProvider(LLMProvider):
         if resp.status_code >= 400:
             raise ProviderError(f"OpenAI API error ({resp.status_code}): {resp.text[:300]}")
 
-        data = resp.json()
-        content = data["choices"][0]["message"]["content"] or ""
-        usage = data.get("usage", {})
-        prompt_tokens = int(usage.get("prompt_tokens") or estimate_tokens(request.user_prompt))
-        completion_tokens = int(usage.get("completion_tokens") or estimate_tokens(content))
+        try:
+            data = resp.json()
+            if not isinstance(data, dict):
+                raise ValueError("Response payload must be a JSON object")
+            choices = data["choices"]
+            content = choices[0]["message"]["content"] or ""
+            usage = data.get("usage") or {}
+            prompt_tokens = int(usage.get("prompt_tokens") or estimate_tokens(request.user_prompt))
+            completion_tokens = int(usage.get("completion_tokens") or estimate_tokens(content))
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ProviderError(f"OpenAI returned malformed response: {exc}") from exc
         cost_usd = estimate_cost_usd(request.model, prompt_tokens, completion_tokens)
 
         return GenerationResponse(
