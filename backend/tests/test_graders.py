@@ -131,3 +131,34 @@ def test_create_grader_validates_config_shape_weight_and_threshold():
             GraderConfig(type="exact_match", weight=bad)
         with pytest.raises(ValidationError):
             GraderConfig(type="exact_match", threshold=bad)
+
+
+@pytest.mark.asyncio
+async def test_json_schema_fence_requires_closing_fence_and_pii_allow_types_case_insensitive():
+    schema = {"type": "object", "required": ["ok"]}
+    grader = create_grader(
+        {"type": "json_schema", "params": {"allow_markdown_fence": True}, "threshold": 1.0}
+    )
+    ok = await grader.grade(
+        GraderContext(
+            rendered_prompt="",
+            actual_output='```json\n{"ok": true}\n```',
+            expected_schema=schema,
+        )
+    )
+    assert ok.passed is True
+
+    unclosed = await grader.grade(
+        GraderContext(
+            rendered_prompt="",
+            actual_output='```json\n{"ok": true}',
+            expected_schema=schema,
+        )
+    )
+    assert unclosed.passed is False
+
+    pii = create_grader(
+        {"type": "pii_guardrail", "params": {"allow_types": [" EMAIL "]}, "threshold": 1.0}
+    )
+    allowed = await pii.grade(GraderContext(rendered_prompt="", actual_output="a@example.com"))
+    assert allowed.passed is True

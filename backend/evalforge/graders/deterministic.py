@@ -139,7 +139,9 @@ class JsonSchemaGrader(BaseGrader):
         allow_markdown_fence = bool(self.params.get("allow_markdown_fence", False))
 
         if allow_markdown_fence and raw.startswith("```"):
-            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+            fence = re.match(r"^```(?:json)?\s*\n?(.*?)\n?```$", raw, flags=re.IGNORECASE | re.DOTALL)
+            if fence and "```" not in fence.group(1):
+                raw = fence.group(1).strip()
 
         try:
             parsed: Any = json.loads(raw)
