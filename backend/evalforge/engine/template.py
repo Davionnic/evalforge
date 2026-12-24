@@ -23,15 +23,18 @@ def render_template(template: str, variables: dict[str, Any]) -> tuple[str, list
 
     Returns ``(rendered_text, missing_variables)``.
     """
+    if not template:
+        return "", []
+    vars_map = variables or {}
     missing: list[str] = []
 
     def _replace(match: re.Match[str]) -> str:
         key = match.group(1)
-        if key not in variables:
+        if key not in vars_map:
             if key not in missing:
                 missing.append(key)
             return match.group(0)
-        value = variables[key]
+        value = vars_map[key]
         if isinstance(value, (dict, list)):
             return json.dumps(value, indent=2)
         return str(value)

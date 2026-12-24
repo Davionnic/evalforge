@@ -25,6 +25,11 @@ def test_template_extraction_preserves_json_braces():
     assert missing == ["context"]
 
 
+def test_render_template_handles_none_inputs():
+    assert render_template(None, None) == ("", [])  # type: ignore[arg-type]
+    assert render_template("hi {{ a }}", None) == ("hi {{ a }}", ["a"])  # type: ignore[arg-type]
+
+
 def test_percentile_computation():
     assert compute_percentile([], 95) == 0.0
     assert compute_percentile([100.0], 95) == 100.0
