@@ -90,3 +90,83 @@ def test_cli_run_config_handles_provider_or_value_error_without_name_error(tmp_p
     assert res.exit_code == 1
     assert "NameError" not in res.stdout
     assert "Suite 'unknown-provider' failed:" in res.stdout
+
+
+def test_cli_run_preflight_checks_min_pass_rate_baseline_and_provider(tmp_path: Path):
+    db_url = f"sqlite:///{tmp_path / 'cli_preflight.db'}"
+    assert runner.invoke(app, ["seed", "--db-url", db_url, "--no-runs"]).exit_code == 0
+
+    for bad_rate in ("nan", "1.5", "-0.1"):
+        res = runner.invoke(
+            app,
+            [
+                "run",
+                "--dataset",
+                "rag-policy-qa",
+                "--prompt",
+                "rag-policy-assistant",
+                "--min-pass-rate",
+                bad_rate,
+                "--db-url",
+                db_url,
+            ],
+        )
+        assert res.exit_code == 2
+        assert "between 0.0 and 1.0" in res.stdout
+
+    res_missing_base = runner.invoke(
+        app,
+        [
+            "run",
+            "--dataset",
+            "rag-policy-qa",
+            "--prompt",
+            "rag-policy-assistant",
+            "--baseline-id",
+            "999",
+            "--db-url",
+            db_url,
+        ],
+    )
+    assert res_missing_base.exit_code == 2
+    assert "not found" in res_missing_base.stdout
+
+    res_bad_provider = runner.invoke(
+        app,
+        [
+            "run",
+            "--dataset",
+            "rag-policy-qa",
+            "--prompt",
+            "rag-policy-assistant",
+            "--provider",
+            "nonexistent",
+            "--db-url",
+            db_url,
+        ],
+    )
+    assert res_bad_provider.exit_code == 1
+    assert "Evaluation failed:" in res_bad_provider.stdout
+
+
+def test_cli_run_config_rejects_malformed_suite_and_nan_threshold(tmp_path: Path):
+    db_url = f"sqlite:///{tmp_path / 'cli_bad_suite.db'}"
+    bad_yaml = tmp_path / "bad_suite.yaml"
+    bad_yaml.write_text(
+        "suites:\n"
+        "  - not-a-mapping\n"
+        "  - name: missing-keys\n"
+        "  - name: bad-threshold\n"
+        "    dataset: rag-policy-qa\n"
+        "    prompt: rag-policy-assistant\n"
+        "    min_pass_rate: nan\n",
+        encoding="utf-8",
+    )
+    res = runner.invoke(
+        app, ["run-config", str(bad_yaml), "--fail-on-regression", "--db-url", db_url]
+    )
+    assert res.exit_code == 1
+    normalized = " ".join(res.stdout.split())
+    assert "must be a mapping" in normalized
+    assert "must be strings" in normalized
+    assert "between 0.0 and 1.0" in normalized

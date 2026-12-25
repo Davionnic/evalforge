@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 from pathlib import Path
 
@@ -64,6 +65,18 @@ class _CliConsole(Console):
 
 
 console = _CliConsole()
+
+
+def _validate_pass_rate(value: object, label: str = "--min-pass-rate") -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{label} must be a finite number between 0.0 and 1.0.")
+    try:
+        parsed = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label} must be a finite number between 0.0 and 1.0.") from exc
+    if not math.isfinite(parsed) or not (0.0 <= parsed <= 1.0):
+        raise ValueError(f"{label} must be a finite number between 0.0 and 1.0.")
+    return parsed
 
 
 def _ensure_db(db_url: str | None = None) -> None:
@@ -142,6 +155,13 @@ def run(
     db_url: str | None = typer.Option(None, "--db-url", help="Override database URL."),
 ) -> None:
     """Execute an evaluation run and optionally enforce CI pass-rate or regression gates."""
+    if min_pass_rate is not None:
+        try:
+            min_pass_rate = _validate_pass_rate(min_pass_rate)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(code=2) from exc
+
     _ensure_db(db_url)
     with get_session_factory()() as db:
         ds = db.scalar(
@@ -161,18 +181,31 @@ def run(
             console.print(f"[red]Prompt '{prompt}' not found.[/red]")
             raise typer.Exit(code=2)
 
+        if baseline_id is not None:
+            baseline = db.scalar(select(EvalRun).where(EvalRun.id == baseline_id))
+            if not baseline:
+                console.print(f"[red]Baseline run #{baseline_id} was not found.[/red]")
+                raise typer.Exit(code=2)
+            if baseline.dataset_id != ds.id:
+                console.print("[red]Cannot compare runs from different datasets.[/red]")
+                raise typer.Exit(code=2)
+
         run_name = name or f"{dataset} · {model} (prompt v{tmpl.version})"
         runner = EvalRunner()
-        eval_run = asyncio.run(
-            runner.execute_run(
-                db,
-                name=run_name,
-                dataset=ds,
-                prompt=tmpl,
-                provider_name=provider,
-                model=model,
+        try:
+            eval_run = asyncio.run(
+                runner.execute_run(
+                    db,
+                    name=run_name,
+                    dataset=ds,
+                    prompt=tmpl,
+                    provider_name=provider,
+                    model=model,
+                )
             )
-        )
+        except (ValueError, ProviderError) as exc:
+            console.print(f"[red]Evaluation failed: {exc}[/red]")
+            raise typer.Exit(code=1) from exc
 
         console.print(
             Panel.fit(
@@ -218,19 +251,42 @@ def run_config(
     with get_session_factory()() as db:
         seed_demo_data_sync(db, run_initial_evals=False)
         runner = EvalRunner()
-        for suite in suites:
+        for idx, suite in enumerate(suites, start=1):
+            if not isinstance(suite, dict):
+                console.print(f"[red]Suite #{idx} must be a mapping.[/red]")
+                any_failed = True
+                continue
+            suite_dataset = suite.get("dataset")
+            suite_prompt = suite.get("prompt")
+            suite_label = suite.get("name", f"suite #{idx}")
+            if not isinstance(suite_dataset, str) or not isinstance(suite_prompt, str):
+                console.print(
+                    f"[red]Skipping suite '{suite_label}': 'dataset' and 'prompt' must be strings.[/red]"
+                )
+                any_failed = True
+                continue
+            try:
+                threshold = _validate_pass_rate(
+                    suite.get("min_pass_rate", 0.0), label="min_pass_rate"
+                )
+            except ValueError as exc:
+                console.print(f"[red]Suite '{suite_label}' failed: {exc}[/red]")
+                any_failed = True
+                continue
             ds = db.scalar(
                 select(Dataset)
                 .options(selectinload(Dataset.cases))
-                .where(Dataset.name == suite["dataset"])
+                .where(Dataset.name == suite_dataset)
             )
-            tmpl = db.scalar(
-                select(PromptTemplate)
-                .where(PromptTemplate.slug == suite["prompt"])
-                .order_by(PromptTemplate.version.desc())
-            )
+            prompt_stmt = select(PromptTemplate).where(PromptTemplate.slug == suite_prompt)
+            suite_pv = suite.get("prompt_version")
+            if suite_pv is not None:
+                prompt_stmt = prompt_stmt.where(PromptTemplate.version == suite_pv)
+            else:
+                prompt_stmt = prompt_stmt.order_by(PromptTemplate.version.desc())
+            tmpl = db.scalar(prompt_stmt)
             if not ds or not tmpl:
-                console.print(f"[red]Skipping suite '{suite.get('name')}': dataset/prompt missing.[/red]")
+                console.print(f"[red]Skipping suite '{suite_label}': dataset/prompt missing.[/red]")
                 any_failed = True
                 continue
 
@@ -250,7 +306,6 @@ def run_config(
                 console.print(f"[red]Suite '{suite.get('name', ds.name)}' failed: {exc}[/red]")
                 any_failed = True
                 continue
-            threshold = float(suite.get("min_pass_rate", 0.0))
             ok = eval_run.pass_rate >= threshold
             badge = "[green]PASS[/green]" if ok else "[red]FAIL[/red]"
             console.print(
