@@ -14,6 +14,28 @@ import type {
 
 const API_BASE = "/api";
 
+function extractErrorDetail(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const entry = item as { loc?: unknown; msg?: unknown };
+          const loc = Array.isArray(entry.loc)
+            ? entry.loc.filter((p) => p !== "body").join(".")
+            : "";
+          const msg = typeof entry.msg === "string" ? entry.msg : JSON.stringify(item);
+          return loc ? `${loc}: ${msg}` : msg;
+        }
+        return String(item);
+      })
+      .filter(Boolean);
+    if (parts.length > 0) return parts.join("; ");
+  }
+  return JSON.stringify(detail);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
@@ -24,7 +46,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let message = `Request failed (${res.status})`;
     try {
       const parsed = JSON.parse(body);
-      if (parsed.detail) message = String(parsed.detail);
+      if (parsed.detail != null) message = extractErrorDetail(parsed.detail);
     } catch {
       if (body) message = body;
     }
