@@ -162,3 +162,19 @@ async def test_json_schema_fence_requires_closing_fence_and_pii_allow_types_case
     )
     allowed = await pii.grade(GraderContext(rendered_prompt="", actual_output="a@example.com"))
     assert allowed.passed is True
+
+
+def test_llm_judge_parse_verdict_requires_closed_fence_and_rejects_prose_numbers():
+    from evalforge.graders.llm_judge import LLMJudgeGrader
+
+    score_ok, reason_ok = LLMJudgeGrader._parse_verdict(
+        '```json\n{"score": 0.9, "reason": "good"}\n```'
+    )
+    assert score_ok == 0.9
+    assert reason_ok == "good"
+
+    score_unclosed, _ = LLMJudgeGrader._parse_verdict('```json\n{"score": 1.0, "reason": "bad"}')
+    assert score_unclosed == 0.0
+
+    score_err, _ = LLMJudgeGrader._parse_verdict("Error 500 on attempt 1: judge unavailable")
+    assert score_err == 0.0

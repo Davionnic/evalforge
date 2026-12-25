@@ -65,14 +65,13 @@ class LLMJudgeGrader(BaseGrader):
     def _parse_verdict(raw: str) -> tuple[float, str]:
         cleaned = raw.strip()
         if cleaned.startswith("```"):
-            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE).strip()
+            fence = re.match(r"^```(?:json)?\s*\n?(.*?)\n?```$", cleaned, flags=re.IGNORECASE | re.DOTALL)
+            if fence and "```" not in fence.group(1):
+                cleaned = fence.group(1).strip()
         try:
             data = json.loads(cleaned)
         except json.JSONDecodeError:
-            # Fallback: extract first floating-point number in [0, 1]
-            match = re.search(r"\b(0(?:\.\d+)?|1(?:\.0+)?)\b", cleaned)
-            score = float(match.group(1)) if match else 0.0
-            return score, cleaned[:160] or "Unable to parse judge JSON verdict."
+            return 0.0, cleaned[:160] or "Unable to parse judge JSON verdict."
 
         if not isinstance(data, dict):
             return 0.0, "Judge verdict JSON must be an object."
