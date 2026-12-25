@@ -148,8 +148,12 @@ class JsonSchemaGrader(BaseGrader):
         except json.JSONDecodeError as exc:
             return self._result(0.0, f"Invalid JSON output: {exc.msg} (pos {exc.pos}).")
 
-        schema = self.params.get("schema") or ctx.expected_schema
-        if not schema:
+        schema = (
+            self.params["schema"]
+            if self.params.get("schema") is not None
+            else ctx.expected_schema
+        )
+        if schema is None:
             return self._result(1.0, "Valid JSON output (no schema constraints specified).")
 
         try:
