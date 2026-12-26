@@ -170,6 +170,9 @@ def run(
         if not ds:
             console.print(f"[red]Dataset '{dataset}' not found.[/red]")
             raise typer.Exit(code=2)
+        if not ds.cases:
+            console.print(f"[red]Dataset '{dataset}' has no test cases.[/red]")
+            raise typer.Exit(code=2)
 
         stmt = select(PromptTemplate).where(PromptTemplate.slug == prompt)
         if prompt_version is not None:
@@ -238,7 +241,11 @@ def run_config(
 ) -> None:
     """Run a declarative YAML evaluation suite (ideal for GitHub Actions CI)."""
     _ensure_db(db_url)
-    cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    try:
+        cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        console.print(f"[red]Invalid YAML config: {exc}[/red]")
+        raise typer.Exit(code=2) from exc
     if not isinstance(cfg, dict):
         console.print("[red]YAML config must be a mapping containing 'suites'.[/red]")
         raise typer.Exit(code=2)
@@ -281,6 +288,12 @@ def run_config(
             prompt_stmt = select(PromptTemplate).where(PromptTemplate.slug == suite_prompt)
             suite_pv = suite.get("prompt_version")
             if suite_pv is not None:
+                if isinstance(suite_pv, bool) or not isinstance(suite_pv, int) or suite_pv < 1:
+                    console.print(
+                        f"[red]Skipping suite '{suite_label}': 'prompt_version' must be a positive integer.[/red]"
+                    )
+                    any_failed = True
+                    continue
                 prompt_stmt = prompt_stmt.where(PromptTemplate.version == suite_pv)
             else:
                 prompt_stmt = prompt_stmt.order_by(PromptTemplate.version.desc())
@@ -289,16 +302,30 @@ def run_config(
                 console.print(f"[red]Skipping suite '{suite_label}': dataset/prompt missing.[/red]")
                 any_failed = True
                 continue
+            if not ds.cases:
+                console.print(f"[red]Skipping suite '{suite_label}': dataset has no test cases.[/red]")
+                any_failed = True
+                continue
+
+            suite_name = suite.get("name", f"{ds.name} CI")
+            suite_provider = suite.get("provider", "mock")
+            suite_model = suite.get("model", "evalforge-frontier-v2")
+            if not all(isinstance(v, str) and v.strip() for v in (suite_name, suite_provider, suite_model)):
+                console.print(
+                    f"[red]Skipping suite '{suite_label}': 'name', 'provider', and 'model' must be non-empty strings.[/red]"
+                )
+                any_failed = True
+                continue
 
             try:
                 eval_run = asyncio.run(
                     runner.execute_run(
                         db,
-                        name=suite.get("name", f"{ds.name} CI"),
+                        name=suite_name,
                         dataset=ds,
                         prompt=tmpl,
-                        provider_name=suite.get("provider", "mock"),
-                        model=suite.get("model", "evalforge-frontier-v2"),
+                        provider_name=suite_provider,
+                        model=suite_model,
                         grader_configs=suite.get("graders"),
                     )
                 )

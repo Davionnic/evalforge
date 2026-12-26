@@ -170,3 +170,52 @@ def test_cli_run_config_rejects_malformed_suite_and_nan_threshold(tmp_path: Path
     assert "must be a mapping" in normalized
     assert "must be strings" in normalized
     assert "between 0.0 and 1.0" in normalized
+
+
+def test_cli_run_config_rejects_bad_yaml_and_invalid_suite_types(tmp_path: Path):
+    db_url = f"sqlite:///{tmp_path / 'cli_yaml_types.db'}"
+    invalid_yaml = tmp_path / "broken.yaml"
+    invalid_yaml.write_text("suites: [unclosed", encoding="utf-8")
+    res_broken = runner.invoke(app, ["run-config", str(invalid_yaml), "--db-url", db_url])
+    assert res_broken.exit_code == 2
+    assert "Invalid YAML config" in res_broken.stdout
+
+    bad_types = tmp_path / "bad_types.yaml"
+    bad_types.write_text(
+        "suites:\n"
+        "  - name: bad-pv\n"
+        "    dataset: rag-policy-qa\n"
+        "    prompt: rag-policy-assistant\n"
+        "    prompt_version: true\n"
+        "  - name: bad-provider-type\n"
+        "    dataset: rag-policy-qa\n"
+        "    prompt: rag-policy-assistant\n"
+        "    provider: null\n",
+        encoding="utf-8",
+    )
+    res_types = runner.invoke(
+        app, ["run-config", str(bad_types), "--fail-on-regression", "--db-url", db_url]
+    )
+    assert res_types.exit_code == 1
+    norm = " ".join(res_types.stdout.split())
+    assert "prompt_version" in norm
+    assert "non-empty strings" in norm
+
+
+def test_cli_run_rejects_empty_dataset(tmp_path: Path):
+    from evalforge.db.models import Dataset
+    from evalforge.db.session import get_session_factory, init_db
+
+    db_url = f"sqlite:///{tmp_path / 'cli_empty_ds.db'}"
+    assert runner.invoke(app, ["seed", "--db-url", db_url, "--no-runs"]).exit_code == 0
+    init_db(db_url)
+    with get_session_factory()() as db:
+        db.add(Dataset(name="empty-ds", description="none", domain="general", tags=[]))
+        db.commit()
+
+    res = runner.invoke(
+        app,
+        ["run", "--dataset", "empty-ds", "--prompt", "rag-policy-assistant", "--db-url", db_url],
+    )
+    assert res.exit_code == 2
+    assert "no test cases" in res.stdout
