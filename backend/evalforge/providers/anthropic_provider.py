@@ -13,7 +13,7 @@ from evalforge.providers.base import (
     LLMProvider,
     ProviderError,
     estimate_cost_usd,
-    estimate_tokens,
+    parse_token_count,
 )
 
 
@@ -72,8 +72,8 @@ class AnthropicProvider(LLMProvider):
                 if isinstance(b, dict) and b.get("type") == "text"
             )
             usage = data.get("usage") or {}
-            prompt_tokens = int(usage.get("input_tokens") or estimate_tokens(request.user_prompt))
-            completion_tokens = int(usage.get("output_tokens") or estimate_tokens(content))
+            prompt_tokens = parse_token_count(usage.get("input_tokens"), request.user_prompt)
+            completion_tokens = parse_token_count(usage.get("output_tokens"), content)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ProviderError(f"Anthropic returned malformed response: {exc}") from exc
         cost_usd = estimate_cost_usd(request.model, prompt_tokens, completion_tokens)

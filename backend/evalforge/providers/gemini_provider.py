@@ -13,7 +13,7 @@ from evalforge.providers.base import (
     LLMProvider,
     ProviderError,
     estimate_cost_usd,
-    estimate_tokens,
+    parse_token_count,
 )
 
 
@@ -74,8 +74,8 @@ class GeminiProvider(LLMProvider):
             )
             content = "".join((p.get("text") or "") for p in parts if isinstance(p, dict))
             usage = data.get("usageMetadata") or {}
-            prompt_tokens = int(usage.get("promptTokenCount") or estimate_tokens(request.user_prompt))
-            completion_tokens = int(usage.get("candidatesTokenCount") or estimate_tokens(content))
+            prompt_tokens = parse_token_count(usage.get("promptTokenCount"), request.user_prompt)
+            completion_tokens = parse_token_count(usage.get("candidatesTokenCount"), content)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ProviderError(f"Gemini returned malformed response: {exc}") from exc
         cost_usd = estimate_cost_usd(request.model, prompt_tokens, completion_tokens)

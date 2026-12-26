@@ -13,7 +13,7 @@ from evalforge.providers.base import (
     LLMProvider,
     ProviderError,
     estimate_cost_usd,
-    estimate_tokens,
+    parse_token_count,
 )
 
 
@@ -67,10 +67,13 @@ class OpenAIProvider(LLMProvider):
             if not isinstance(data, dict):
                 raise ValueError("Response payload must be a JSON object")
             choices = data["choices"]
-            content = choices[0]["message"]["content"] or ""
+            raw_content = choices[0]["message"]["content"]
+            if raw_content is not None and not isinstance(raw_content, str):
+                raise ValueError("Response message content must be a string")
+            content = raw_content or ""
             usage = data.get("usage") or {}
-            prompt_tokens = int(usage.get("prompt_tokens") or estimate_tokens(request.user_prompt))
-            completion_tokens = int(usage.get("completion_tokens") or estimate_tokens(content))
+            prompt_tokens = parse_token_count(usage.get("prompt_tokens"), request.user_prompt)
+            completion_tokens = parse_token_count(usage.get("completion_tokens"), content)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ProviderError(f"OpenAI returned malformed response: {exc}") from exc
         cost_usd = estimate_cost_usd(request.model, prompt_tokens, completion_tokens)

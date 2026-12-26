@@ -12,7 +12,7 @@ from evalforge.providers.base import (
     GenerationResponse,
     LLMProvider,
     ProviderError,
-    estimate_tokens,
+    parse_token_count,
 )
 
 
@@ -60,9 +60,12 @@ class OllamaProvider(LLMProvider):
             message = data.get("message") or {}
             if not isinstance(message, dict):
                 raise ValueError("Response message must be an object")
-            content = message.get("content") or ""
-            prompt_tokens = int(data.get("prompt_eval_count") or estimate_tokens(request.user_prompt))
-            completion_tokens = int(data.get("eval_count") or estimate_tokens(content))
+            raw_content = message.get("content")
+            if raw_content is not None and not isinstance(raw_content, str):
+                raise ValueError("Response message content must be a string")
+            content = raw_content or ""
+            prompt_tokens = parse_token_count(data.get("prompt_eval_count"), request.user_prompt)
+            completion_tokens = parse_token_count(data.get("eval_count"), content)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ProviderError(f"Ollama returned malformed response: {exc}") from exc
 

@@ -99,3 +99,71 @@ def test_providers_handle_null_optional_objects(
     req = GenerationRequest(model="test-model", system_prompt="", user_prompt="hello")
     res = asyncio.run(provider.generate(req))
     assert isinstance(res.content, str)
+
+
+@pytest.mark.parametrize(
+    ("provider_cls", "kwargs", "body"),
+    [
+        (
+            OpenAIProvider,
+            {"api_key": "k"},
+            {
+                "choices": [{"message": {"content": "hello world"}}],
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0},
+            },
+        ),
+        (
+            AnthropicProvider,
+            {"api_key": "k"},
+            {
+                "content": [{"type": "text", "text": "hello world"}],
+                "usage": {"input_tokens": 0, "output_tokens": 0},
+            },
+        ),
+        (
+            GeminiProvider,
+            {"api_key": "k"},
+            {
+                "candidates": [{"content": {"parts": [{"text": "hello world"}]}}],
+                "usageMetadata": {"promptTokenCount": 0, "candidatesTokenCount": 0},
+            },
+        ),
+        (
+            OllamaProvider,
+            {},
+            {"message": {"content": "hello world"}, "prompt_eval_count": 0, "eval_count": 0},
+        ),
+    ],
+)
+def test_providers_preserve_explicit_zero_token_counts(
+    monkeypatch: pytest.MonkeyPatch, provider_cls: type, kwargs: dict[str, str], body: dict
+) -> None:
+    async def _ok_post(self, url, *args, **kwargs):
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _ok_post)
+    provider = provider_cls(**kwargs)
+    req = GenerationRequest(model="test-model", system_prompt="", user_prompt="hello")
+    res = asyncio.run(provider.generate(req))
+    assert res.prompt_tokens == 0
+    assert res.completion_tokens == 0
+
+
+@pytest.mark.parametrize(
+    ("provider_cls", "kwargs", "body"),
+    [
+        (OpenAIProvider, {"api_key": "k"}, {"choices": [{"message": {"content": 123}}], "usage": {"completion_tokens": 1}}),
+        (OllamaProvider, {}, {"message": {"content": ["bad"]}, "eval_count": 1}),
+    ],
+)
+def test_providers_reject_non_string_message_content(
+    monkeypatch: pytest.MonkeyPatch, provider_cls: type, kwargs: dict[str, str], body: dict
+) -> None:
+    async def _ok_post(self, url, *args, **kwargs):
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _ok_post)
+    provider = provider_cls(**kwargs)
+    req = GenerationRequest(model="test-model", system_prompt="", user_prompt="hello")
+    with pytest.raises(ProviderError, match="must be a string"):
+        asyncio.run(provider.generate(req))

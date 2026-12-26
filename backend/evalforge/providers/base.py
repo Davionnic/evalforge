@@ -46,6 +46,13 @@ def estimate_tokens(text: str) -> int:
     return max(1, (len(text) + 3) // 4)
 
 
+def parse_token_count(raw: Any, fallback_text: str) -> int:
+    """Return a validated non-negative integer token count, preserving explicit 0."""
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+        return raw
+    return estimate_tokens(fallback_text)
+
+
 @dataclass(slots=True)
 class GenerationRequest:
     model: str
