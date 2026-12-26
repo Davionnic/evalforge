@@ -160,10 +160,13 @@ class EvalRunner:
             db.refresh(run)
             return run
         except Exception as exc:
-            run.status = "failed"
-            run.error_message = str(exc)
-            run.completed_at = datetime.now(UTC)
-            db.commit()
+            db.rollback()
+            failed_run = db.get(EvalRun, run.id)
+            if failed_run is not None:
+                failed_run.status = "failed"
+                failed_run.error_message = str(exc)
+                failed_run.completed_at = datetime.now(UTC)
+                db.commit()
             raise
 
     async def _evaluate_case(

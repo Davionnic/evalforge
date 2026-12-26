@@ -163,3 +163,43 @@ def test_compare_runs_flags_score_drop_on_still_passing_case():
     assert diff.regressions_count == 1
     assert diff.improvements_count == 1
     assert diff.has_regression is True
+
+
+@pytest.mark.asyncio
+async def test_runner_rolls_back_session_and_marks_run_failed_on_commit_error(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+):
+    await seed_demo_data(db_session, run_initial_evals=False)
+    ds = db_session.scalar(
+        select(Dataset).options(selectinload(Dataset.cases)).where(Dataset.name == "rag-policy-qa")
+    )
+    prompt = db_session.scalar(
+        select(PromptTemplate).where(PromptTemplate.slug == "rag-policy-assistant").order_by(PromptTemplate.version.desc())
+    )
+    assert ds is not None and prompt is not None
+
+    real_commit = db_session.commit
+    calls = {"n": 0}
+
+    def flaky_commit():
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("simulated commit failure")
+        return real_commit()
+
+    monkeypatch.setattr(db_session, "commit", flaky_commit)
+    runner = EvalRunner()
+    with pytest.raises(RuntimeError, match="simulated commit failure"):
+        await runner.execute_run(
+            db_session,
+            name="Fail on final commit",
+            dataset=ds,
+            prompt=prompt,
+            provider_name="mock",
+            model="evalforge-frontier-v2",
+        )
+
+    failed_run = db_session.scalar(select(EvalRun).where(EvalRun.name == "Fail on final commit"))
+    assert failed_run is not None
+    assert failed_run.status == "failed"
+    assert "simulated commit failure" in (failed_run.error_message or "")
