@@ -58,11 +58,15 @@ class LLMJudgeGrader(BaseGrader):
         except ProviderError as exc:
             return self._result(0.0, f"Judge provider failed: {exc}", passed=False)
 
-        score, reason = self._parse_verdict(resp.content)
-        return self._result(score, f"[Judge:{judge_model}] {reason}")
+        score, reason, valid = self._parse_verdict(resp.content)
+        return self._result(
+            score,
+            f"[Judge:{judge_model}] {reason}",
+            passed=None if valid else False,
+        )
 
     @staticmethod
-    def _parse_verdict(raw: str) -> tuple[float, str]:
+    def _parse_verdict(raw: str) -> tuple[float, str, bool]:
         cleaned = raw.strip()
         if cleaned.startswith("```"):
             fence = re.match(r"^```(?:json)?\s*\n?(.*?)\n?```$", cleaned, flags=re.IGNORECASE | re.DOTALL)
@@ -71,18 +75,18 @@ class LLMJudgeGrader(BaseGrader):
         try:
             data = json.loads(cleaned)
         except json.JSONDecodeError:
-            return 0.0, cleaned[:160] or "Unable to parse judge JSON verdict."
+            return 0.0, cleaned[:160] or "Unable to parse judge JSON verdict.", False
 
         if not isinstance(data, dict):
-            return 0.0, "Judge verdict JSON must be an object."
+            return 0.0, "Judge verdict JSON must be an object.", False
         raw_score = data.get("score", 0.0)
         if isinstance(raw_score, bool):
-            return 0.0, "Judge score must be numeric, not boolean."
+            return 0.0, "Judge score must be numeric, not boolean.", False
         try:
             score = float(raw_score)
         except (ValueError, TypeError):
-            return 0.0, "Judge score must be numeric."
+            return 0.0, "Judge score must be numeric.", False
         if not math.isfinite(score):
-            return 0.0, "Judge score must be finite."
+            return 0.0, "Judge score must be finite.", False
         reason = str(data.get("reason", "No rationale returned."))
-        return score, reason
+        return score, reason, True

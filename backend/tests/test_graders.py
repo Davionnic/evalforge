@@ -167,14 +167,44 @@ async def test_json_schema_fence_requires_closing_fence_and_pii_allow_types_case
 def test_llm_judge_parse_verdict_requires_closed_fence_and_rejects_prose_numbers():
     from evalforge.graders.llm_judge import LLMJudgeGrader
 
-    score_ok, reason_ok = LLMJudgeGrader._parse_verdict(
+    score_ok, reason_ok, valid_ok = LLMJudgeGrader._parse_verdict(
         '```json\n{"score": 0.9, "reason": "good"}\n```'
     )
     assert score_ok == 0.9
     assert reason_ok == "good"
+    assert valid_ok is True
 
-    score_unclosed, _ = LLMJudgeGrader._parse_verdict('```json\n{"score": 1.0, "reason": "bad"}')
+    score_unclosed, _, valid_unclosed = LLMJudgeGrader._parse_verdict(
+        '```json\n{"score": 1.0, "reason": "bad"}'
+    )
     assert score_unclosed == 0.0
+    assert valid_unclosed is False
 
-    score_err, _ = LLMJudgeGrader._parse_verdict("Error 500 on attempt 1: judge unavailable")
+    score_err, _, valid_err = LLMJudgeGrader._parse_verdict(
+        "Error 500 on attempt 1: judge unavailable"
+    )
     assert score_err == 0.0
+    assert valid_err is False
+
+
+@pytest.mark.asyncio
+async def test_llm_judge_invalid_verdict_fails_even_with_zero_threshold(monkeypatch):
+    from evalforge.providers.base import GenerationResponse
+
+    class _BadJudge:
+        async def generate(self, req):
+            return GenerationResponse(
+                content="not json",
+                model=req.model,
+                provider="bad-judge",
+                latency_ms=1.0,
+                prompt_tokens=1,
+                completion_tokens=1,
+                cost_usd=0.0,
+            )
+
+    monkeypatch.setattr("evalforge.graders.llm_judge.get_provider", lambda _name: _BadJudge())
+    judge = create_grader({"type": "llm_judge", "threshold": 0.0, "params": {"provider": "mock"}})
+    res = await judge.grade(GraderContext(rendered_prompt="q", actual_output="a"))
+    assert res.score == 0.0
+    assert res.passed is False
