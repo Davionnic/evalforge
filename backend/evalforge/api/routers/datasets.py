@@ -192,9 +192,19 @@ def import_jsonl(
             raise HTTPException(
                 status_code=422, detail=f"Line {idx}: 'context' must be a string or null."
             )
+        raw_name = row.get("name")
+        if raw_name is not None and not isinstance(raw_name, str):
+            raise HTTPException(
+                status_code=422, detail=f"Line {idx}: 'name' must be a string or null."
+            )
+        name = raw_name.strip() if isinstance(raw_name, str) else ""
+        if len(name) > 200:
+            raise HTTPException(
+                status_code=422, detail=f"Line {idx}: 'name' must be at most 200 characters."
+            )
         tc = TestCase(
             dataset_id=dataset_id,
-            name=str(row.get("name") or f"Imported Case #{idx}"),
+            name=name or f"Imported Case #{idx}",
             input_vars=input_vars,
             expected_output=expected_output,
             expected_schema=expected_schema,

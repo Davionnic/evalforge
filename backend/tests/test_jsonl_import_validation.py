@@ -49,3 +49,25 @@ def test_export_jsonl_empty_dataset_returns_empty_body(api_client: TestClient) -
     resp = api_client.get(f"/api/datasets/{ds_id}/export-jsonl")
     assert resp.status_code == 200
     assert resp.text == ""
+
+
+@pytest.mark.parametrize("bad_name", [123, ["a"], {"a": 1}, "x" * 201])
+def test_import_jsonl_rejects_invalid_name(
+    api_client: TestClient, bad_name: object
+) -> None:
+    ds_id = _create_dataset(api_client, "ds-bad-name")
+    resp = api_client.post(
+        f"/api/datasets/{ds_id}/import-jsonl",
+        json={"jsonl_content": json.dumps({"name": bad_name})},
+    )
+    assert resp.status_code == 422
+
+
+def test_import_jsonl_strips_blank_name_to_default(api_client: TestClient) -> None:
+    ds_id = _create_dataset(api_client, "ds-blank-name")
+    resp = api_client.post(
+        f"/api/datasets/{ds_id}/import-jsonl",
+        json={"jsonl_content": json.dumps({"name": "   "})},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["cases"][0]["name"] == "Imported Case #1"
