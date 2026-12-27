@@ -79,7 +79,9 @@ class LLMJudgeGrader(BaseGrader):
 
         if not isinstance(data, dict):
             return 0.0, "Judge verdict JSON must be an object.", False
-        raw_score = data.get("score", 0.0)
+        if "score" not in data:
+            return 0.0, "Judge verdict JSON missing required 'score' field.", False
+        raw_score = data["score"]
         if isinstance(raw_score, bool):
             return 0.0, "Judge score must be numeric, not boolean.", False
         try:

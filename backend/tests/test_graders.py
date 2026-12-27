@@ -186,6 +186,13 @@ def test_llm_judge_parse_verdict_requires_closed_fence_and_rejects_prose_numbers
     assert score_err == 0.0
     assert valid_err is False
 
+    score_missing, reason_missing, valid_missing = LLMJudgeGrader._parse_verdict(
+        '{"reason": "looks great"}'
+    )
+    assert score_missing == 0.0
+    assert "score" in reason_missing.lower()
+    assert valid_missing is False
+
 
 @pytest.mark.asyncio
 async def test_llm_judge_invalid_verdict_fails_even_with_zero_threshold(monkeypatch):
