@@ -65,6 +65,14 @@ async def test_json_schema_grader_valid_and_invalid():
     assert invalid_json.passed is False
     assert invalid_json.score == 0.0
 
+    for bad_const in ('{"vendor": "Acme", "total": NaN}', '{"vendor": "Acme", "total": Infinity}'):
+        res_const = await grader.grade(
+            GraderContext(rendered_prompt="Extract", actual_output=bad_const, expected_schema=schema)
+        )
+        assert res_const.passed is False
+        assert res_const.score == 0.0
+        assert "Invalid JSON constant" in res_const.reason
+
 
 @pytest.mark.asyncio
 async def test_semantic_and_grounding_graders():

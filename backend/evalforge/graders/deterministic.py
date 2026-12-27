@@ -129,6 +129,10 @@ class RegexGrader(BaseGrader):
         return self._result(0.0, f"Output did not match pattern /{pattern}/.")
 
 
+def _reject_json_constant(token: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {token}")
+
+
 class JsonSchemaGrader(BaseGrader):
     """Validates that the output is valid JSON conforming to expected_schema or param schema."""
 
@@ -144,9 +148,10 @@ class JsonSchemaGrader(BaseGrader):
                 raw = fence.group(1).strip()
 
         try:
-            parsed: Any = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            return self._result(0.0, f"Invalid JSON output: {exc.msg} (pos {exc.pos}).")
+            parsed: Any = json.loads(raw, parse_constant=_reject_json_constant)
+        except (json.JSONDecodeError, ValueError) as exc:
+            msg = f"{exc.msg} (pos {exc.pos})" if isinstance(exc, json.JSONDecodeError) else str(exc)
+            return self._result(0.0, f"Invalid JSON output: {msg}.")
 
         schema = (
             self.params["schema"]
