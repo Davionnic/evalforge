@@ -86,3 +86,36 @@ def test_import_jsonl_rejects_non_standard_json_constants(
         json={"jsonl_content": bad_line},
     )
     assert resp.status_code == 422
+
+
+@pytest.mark.parametrize("bad_value", [float("nan"), float("inf"), float("-inf")])
+def test_export_jsonl_refuses_non_finite_stored_values(
+    api_client: TestClient, db_session, bad_value: float
+) -> None:
+    from evalforge.db.models import TestCase
+
+    ds_id = _create_dataset(api_client, f"ds-export-nonfinite-{bad_value!r}")
+    db_session.add(
+        TestCase(
+            dataset_id=ds_id,
+            name="stored-nonfinite",
+            input_vars={"x": bad_value},
+            metadata_json={},
+        )
+    )
+    db_session.commit()
+
+    with pytest.raises(ValueError, match="not JSON compliant"):
+        api_client.get(f"/api/datasets/{ds_id}/export-jsonl")
+
+
+def test_export_jsonl_still_exports_finite_values(api_client: TestClient) -> None:
+    ds_id = _create_dataset(api_client, "ds-export-finite")
+    resp = api_client.post(
+        f"/api/datasets/{ds_id}/import-jsonl",
+        json={"jsonl_content": json.dumps({"name": "finite", "input_vars": {"x": 1.5}})},
+    )
+    assert resp.status_code == 200
+    exported = api_client.get(f"/api/datasets/{ds_id}/export-jsonl")
+    assert exported.status_code == 200
+    assert json.loads(exported.text.splitlines()[0])["input_vars"] == {"x": 1.5}
