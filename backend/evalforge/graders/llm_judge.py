@@ -22,9 +22,12 @@ class LLMJudgeGrader(BaseGrader):
     grader_type = "llm_judge"
 
     async def grade(self, ctx: GraderContext) -> GraderOutput:
-        judge_provider_name = str(self.params.get("provider", "mock"))
-        judge_model = str(self.params.get("model", "evalforge-frontier-v2"))
-        rubric = str(self.params.get("rubric", DEFAULT_RUBRIC))
+        raw_provider = self.params.get("provider")
+        raw_model = self.params.get("model")
+        raw_rubric = self.params.get("rubric")
+        judge_provider_name = "mock" if raw_provider is None else str(raw_provider)
+        judge_model = "evalforge-frontier-v2" if raw_model is None else str(raw_model)
+        rubric = DEFAULT_RUBRIC if raw_rubric is None else str(raw_rubric)
 
         system_prompt = (
             "You are a strict AI evaluation judge. Return ONLY valid JSON with keys "

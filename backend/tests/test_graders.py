@@ -120,6 +120,23 @@ async def test_llm_judge_mock_provider():
     assert res.passed is True
     assert res.score >= 0.9
 
+    judge_nulls = create_grader(
+        {
+            "type": "llm_judge",
+            "threshold": 0.7,
+            "params": {"provider": None, "model": None, "rubric": None},
+        }
+    )
+    res_nulls = await judge_nulls.grade(
+        GraderContext(
+            rendered_prompt="When are refunds allowed?",
+            expected_output="Refunds are allowed within 14 days of purchase.",
+            actual_output="Refunds are allowed within 14 days of purchase.",
+        )
+    )
+    assert res_nulls.passed is True
+    assert res_nulls.score >= 0.9
+
 
 def test_create_grader_validates_config_shape_weight_and_threshold():
     from pydantic import ValidationError
