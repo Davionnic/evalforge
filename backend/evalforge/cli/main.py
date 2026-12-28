@@ -317,6 +317,17 @@ def run_config(
                 any_failed = True
                 continue
 
+            suite_graders = suite.get("graders")
+            if suite_graders is not None and (
+                not isinstance(suite_graders, list)
+                or not all(isinstance(g, dict) for g in suite_graders)
+            ):
+                console.print(
+                    f"[red]Skipping suite '{suite_label}': 'graders' must be a list of objects.[/red]"
+                )
+                any_failed = True
+                continue
+
             try:
                 eval_run = asyncio.run(
                     runner.execute_run(
@@ -326,7 +337,7 @@ def run_config(
                         prompt=tmpl,
                         provider_name=suite_provider,
                         model=suite_model,
-                        grader_configs=suite.get("graders"),
+                        grader_configs=suite_graders,
                     )
                 )
             except (ValueError, ProviderError) as exc:

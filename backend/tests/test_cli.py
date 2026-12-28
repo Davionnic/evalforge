@@ -219,3 +219,22 @@ def test_cli_run_rejects_empty_dataset(tmp_path: Path):
     )
     assert res.exit_code == 2
     assert "no test cases" in res.stdout
+
+
+def test_cli_run_config_rejects_non_list_graders(tmp_path: Path):
+    db_url = f"sqlite:///{tmp_path / 'cli_bad_graders.db'}"
+    assert runner.invoke(app, ["seed", "--db-url", db_url, "--no-runs"]).exit_code == 0
+    bad_yaml = tmp_path / "bad_graders.yaml"
+    bad_yaml.write_text(
+        "suites:\n"
+        "  - name: bad-graders\n"
+        "    dataset: rag-policy-qa\n"
+        "    prompt: rag-policy-assistant\n"
+        "    graders: 123\n",
+        encoding="utf-8",
+    )
+    res = runner.invoke(
+        app, ["run-config", str(bad_yaml), "--fail-on-regression", "--db-url", db_url]
+    )
+    assert res.exit_code == 1
+    assert "list of objects" in " ".join(res.stdout.split())
