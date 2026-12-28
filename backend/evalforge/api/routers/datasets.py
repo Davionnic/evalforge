@@ -134,6 +134,10 @@ def delete_test_case(dataset_id: int, case_id: int, db: Session = Depends(get_db
     db.commit()
 
 
+def _reject_json_constant(token: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {token}")
+
+
 @router.post("/{dataset_id}/import-jsonl", response_model=JsonlImportResponse)
 def import_jsonl(
     dataset_id: int, payload: JsonlImportRequest, db: Session = Depends(get_db)
@@ -148,10 +152,11 @@ def import_jsonl(
         if not stripped:
             continue
         try:
-            row = json.loads(stripped)
-        except json.JSONDecodeError as exc:
+            row = json.loads(stripped, parse_constant=_reject_json_constant)
+        except (json.JSONDecodeError, ValueError) as exc:
+            msg = exc.msg if isinstance(exc, json.JSONDecodeError) else str(exc)
             raise HTTPException(
-                status_code=422, detail=f"Invalid JSON on line {idx}: {exc.msg}"
+                status_code=422, detail=f"Invalid JSON on line {idx}: {msg}"
             ) from exc
 
         if not isinstance(row, dict):
@@ -240,7 +245,8 @@ def export_jsonl(dataset_id: int, db: Session = Depends(get_db)) -> Response:
                 "expected_schema": c.expected_schema,
                 "context": c.context,
                 "metadata": c.metadata_json,
-            }
+            },
+            allow_nan=False,
         )
         for c in ds.cases
     ]

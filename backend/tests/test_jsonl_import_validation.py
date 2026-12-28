@@ -71,3 +71,18 @@ def test_import_jsonl_strips_blank_name_to_default(api_client: TestClient) -> No
     )
     assert resp.status_code == 200
     assert resp.json()["cases"][0]["name"] == "Imported Case #1"
+
+
+@pytest.mark.parametrize(
+    "bad_line",
+    ['{"name": "nan", "input_vars": {"x": NaN}}', '{"name": "inf", "input_vars": {"x": Infinity}}'],
+)
+def test_import_jsonl_rejects_non_standard_json_constants(
+    api_client: TestClient, bad_line: str
+) -> None:
+    ds_id = _create_dataset(api_client, f"ds-const-{hash(bad_line) & 0xFFFF}")
+    resp = api_client.post(
+        f"/api/datasets/{ds_id}/import-jsonl",
+        json={"jsonl_content": bad_line},
+    )
+    assert resp.status_code == 422
