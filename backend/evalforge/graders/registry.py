@@ -72,8 +72,13 @@ def create_grader(config: dict[str, Any]) -> BaseGrader:
     else:
         raise ValueError(f"Grader '{grader_type}' params must be an object.")
 
+    raw_name = config.get("name")
+    if raw_name is not None and not isinstance(raw_name, str):
+        raise ValueError(f"Grader '{grader_type}' name must be a string.")
+    name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else grader_type
+
     return cls(
-        name=config.get("name") or grader_type,
+        name=name,
         weight=weight,
         threshold=threshold,
         params=params,

@@ -161,6 +161,11 @@ def test_create_grader_validates_config_shape_weight_and_threshold():
 
     with pytest.raises(ValueError, match="object"):
         create_grader("exact_match")  # type: ignore[arg-type]
+    for bad_name in (123, ["bad"], True):
+        with pytest.raises(ValueError, match="name must be a string"):
+            create_grader({"type": "exact_match", "name": bad_name})
+    assert create_grader({"type": "exact_match", "name": "   "}).name == "exact_match"
+    assert create_grader({"type": "exact_match", "name": None}).name == "exact_match"
     for bad_weight in (0, -1.0, True, "bad", float("nan"), float("inf")):
         with pytest.raises(ValueError):
             create_grader({"type": "exact_match", "weight": bad_weight})
