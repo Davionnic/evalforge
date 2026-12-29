@@ -126,3 +126,64 @@ def test_full_api_workflow(api_client: TestClient):
     overview = api_client.get("/api/meta/overview")
     assert overview.status_code == 200
     assert overview.json()["total_runs"] == 2
+
+
+def test_delete_prompt_and_dataset_cascades_existing_runs(api_client: TestClient):
+    p_resp = api_client.post(
+        "/api/prompts",
+        json={
+            "slug": "cascade-prompt",
+            "name": "Cascade Prompt",
+            "system_prompt": "Be concise.",
+            "user_template": "Q: {{ q }}",
+        },
+    )
+    assert p_resp.status_code == 201
+    p_id = p_resp.json()["id"]
+
+    ds_resp = api_client.post(
+        "/api/datasets",
+        json={
+            "name": "cascade-dataset",
+            "cases": [{"name": "c1", "input_vars": {"q": "hi"}, "expected_output": "hi"}],
+        },
+    )
+    assert ds_resp.status_code == 201
+    ds_id = ds_resp.json()["id"]
+
+    r1 = api_client.post(
+        "/api/runs",
+        json={
+            "name": "Run Prompt Delete",
+            "dataset_id": ds_id,
+            "prompt_id": p_id,
+            "provider": "mock",
+            "model": "evalforge-frontier-v2",
+        },
+    )
+    assert r1.status_code == 201
+    assert api_client.delete(f"/api/prompts/{p_id}").status_code == 204
+    assert api_client.get(f"/api/runs/{r1.json()['id']}").status_code == 404
+
+    p2 = api_client.post(
+        "/api/prompts",
+        json={
+            "slug": "cascade-prompt-2",
+            "name": "Cascade Prompt 2",
+            "system_prompt": "Be concise.",
+            "user_template": "Q: {{ q }}",
+        },
+    ).json()["id"]
+    r2 = api_client.post(
+        "/api/runs",
+        json={
+            "name": "Run Dataset Delete",
+            "dataset_id": ds_id,
+            "prompt_id": p2,
+            "provider": "mock",
+            "model": "evalforge-frontier-v2",
+        },
+    )
+    assert r2.status_code == 201
+    assert api_client.delete(f"/api/datasets/{ds_id}").status_code == 204
+    assert api_client.get(f"/api/runs/{r2.json()['id']}").status_code == 404

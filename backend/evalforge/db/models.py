@@ -35,7 +35,9 @@ class PromptTemplate(Base):
         DateTime(timezone=True), default=utc_now, nullable=False
     )
 
-    runs: Mapped[list[EvalRun]] = relationship(back_populates="prompt")
+    runs: Mapped[list[EvalRun]] = relationship(
+        back_populates="prompt", cascade="all, delete-orphan"
+    )
 
 
 class Dataset(Base):
@@ -58,7 +60,9 @@ class Dataset(Base):
     cases: Mapped[list[TestCase]] = relationship(
         back_populates="dataset", cascade="all, delete-orphan", order_by="TestCase.id"
     )
-    runs: Mapped[list[EvalRun]] = relationship(back_populates="dataset")
+    runs: Mapped[list[EvalRun]] = relationship(
+        back_populates="dataset", cascade="all, delete-orphan"
+    )
 
 
 class TestCase(Base):
