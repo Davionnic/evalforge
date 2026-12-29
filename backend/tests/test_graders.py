@@ -73,6 +73,22 @@ async def test_json_schema_grader_valid_and_invalid():
         assert res_const.score == 0.0
         assert "Invalid JSON constant" in res_const.reason
 
+    zero_thresh = create_grader({"type": "json_schema", "threshold": 0.0})
+    bad_at_zero = await zero_thresh.grade(
+        GraderContext(rendered_prompt="Extract", actual_output="{broken", expected_schema=schema)
+    )
+    assert bad_at_zero.passed is False
+
+    low_thresh = create_grader({"type": "json_schema", "threshold": 0.3})
+    viol_at_low = await low_thresh.grade(
+        GraderContext(
+            rendered_prompt="Extract",
+            actual_output='{"vendor": "Acme"}',
+            expected_schema=schema,
+        )
+    )
+    assert viol_at_low.passed is False
+
 
 @pytest.mark.asyncio
 async def test_semantic_and_grounding_graders():

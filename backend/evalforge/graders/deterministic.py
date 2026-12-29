@@ -151,7 +151,7 @@ class JsonSchemaGrader(BaseGrader):
             parsed: Any = json.loads(raw, parse_constant=_reject_json_constant)
         except (json.JSONDecodeError, ValueError) as exc:
             msg = f"{exc.msg} (pos {exc.pos})" if isinstance(exc, json.JSONDecodeError) else str(exc)
-            return self._result(0.0, f"Invalid JSON output: {msg}.")
+            return self._result(0.0, f"Invalid JSON output: {msg}.", passed=False)
 
         schema = (
             self.params["schema"]
@@ -170,7 +170,9 @@ class JsonSchemaGrader(BaseGrader):
             )
         except jsonschema.ValidationError as exc:
             path = ".".join(str(p) for p in exc.absolute_path) or "<root>"
-            return self._result(0.35, f"JSON schema violation at '{path}': {exc.message}")
+            return self._result(
+                0.35, f"JSON schema violation at '{path}': {exc.message}", passed=False
+            )
 
 
 class LatencyBudgetGrader(BaseGrader):
