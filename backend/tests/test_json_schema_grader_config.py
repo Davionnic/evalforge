@@ -38,3 +38,13 @@ async def test_json_schema_grader_honors_boolean_false_and_empty_dict_schema() -
     )
     assert res_empty.passed is True
     assert res_empty.score == 1.0
+
+
+async def test_json_schema_grader_reports_unresolvable_ref_as_failure() -> None:
+    grader = JsonSchemaGrader(params={"schema": {"$ref": "#/$defs/Missing"}})
+    result = await grader.grade(
+        GraderContext(rendered_prompt="", actual_output='{"answer": 42}')
+    )
+    assert result.passed is False
+    assert result.score == 0.0
+    assert "Invalid JSON schema" in result.reason

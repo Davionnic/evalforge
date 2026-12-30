@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 import jsonschema
+from referencing.exceptions import Unresolvable
 
 from evalforge.graders.base import BaseGrader, GraderContext, GraderOutput
 
@@ -164,9 +165,10 @@ class JsonSchemaGrader(BaseGrader):
         try:
             jsonschema.validate(instance=parsed, schema=schema)
             return self._result(1.0, "Valid JSON conforming strictly to target JSON Schema.")
-        except jsonschema.SchemaError as exc:
+        except (jsonschema.SchemaError, Unresolvable) as exc:
+            detail = getattr(exc, "message", str(exc))
             return self._result(
-                0.0, f"Invalid JSON schema configuration: {exc.message}", passed=False
+                0.0, f"Invalid JSON schema configuration: {detail}", passed=False
             )
         except jsonschema.ValidationError as exc:
             path = ".".join(str(p) for p in exc.absolute_path) or "<root>"
