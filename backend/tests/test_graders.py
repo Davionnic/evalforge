@@ -180,6 +180,23 @@ def test_create_grader_validates_config_shape_weight_and_threshold():
 
 
 @pytest.mark.asyncio
+async def test_semantic_graders_do_not_skip_empty_string_expected_output() -> None:
+    ctx = GraderContext(rendered_prompt="q", actual_output="unexpected text", expected_output="")
+    f1 = await create_grader({"type": "token_f1", "threshold": 0.5}).grade(ctx)
+    cos = await create_grader({"type": "cosine_similarity", "threshold": 0.5}).grade(ctx)
+    assert f1.score == 0.0 and f1.passed is False
+    assert cos.score == 0.0 and cos.passed is False
+
+    empty_both = GraderContext(rendered_prompt="q", actual_output="", expected_output="")
+    f1_empty = await create_grader({"type": "token_f1", "threshold": 1.0}).grade(empty_both)
+    cos_empty = await create_grader({"type": "cosine_similarity", "threshold": 1.0}).grade(
+        empty_both
+    )
+    assert f1_empty.score == 1.0 and f1_empty.passed is True
+    assert cos_empty.score == 1.0 and cos_empty.passed is True
+
+
+@pytest.mark.asyncio
 async def test_json_schema_fence_requires_closing_fence_and_pii_allow_types_case_insensitive():
     schema = {"type": "object", "required": ["ok"]}
     grader = create_grader(

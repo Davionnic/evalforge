@@ -37,7 +37,7 @@ class TokenF1Grader(BaseGrader):
     grader_type = "token_f1"
 
     async def grade(self, ctx: GraderContext) -> GraderOutput:
-        if not ctx.expected_output:
+        if ctx.expected_output is None:
             return self._result(1.0, "No expected_output provided; skipped.")
 
         pred_tokens = _tokenize(ctx.actual_output)
@@ -77,11 +77,13 @@ class CosineSimilarityGrader(BaseGrader):
         return Counter(feats)
 
     async def grade(self, ctx: GraderContext) -> GraderOutput:
-        if not ctx.expected_output:
+        if ctx.expected_output is None:
             return self._result(1.0, "No expected_output provided; skipped.")
 
         v1 = self._ngrams(ctx.actual_output)
         v2 = self._ngrams(ctx.expected_output)
+        if not v1 and not v2:
+            return self._result(1.0, "Both outputs are empty.")
         if not v1 or not v2:
             return self._result(0.0, "Empty vector; similarity is 0.0.")
 
