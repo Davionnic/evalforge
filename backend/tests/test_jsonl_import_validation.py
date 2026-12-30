@@ -119,3 +119,25 @@ def test_export_jsonl_still_exports_finite_values(api_client: TestClient) -> Non
     exported = api_client.get(f"/api/datasets/{ds_id}/export-jsonl")
     assert exported.status_code == 200
     assert json.loads(exported.text.splitlines()[0])["input_vars"] == {"x": 1.5}
+
+
+@pytest.mark.parametrize("bad_const", ["NaN", "Infinity", "-Infinity"])
+def test_create_dataset_and_case_reject_non_finite_json_constants(
+    api_client: TestClient, bad_const: str
+) -> None:
+    body = f'{{"name":"ds-{bad_const}","cases":[{{"name":"c1","input_vars":{{"x":{bad_const}}}}}]}}'
+    resp = api_client.post(
+        "/api/datasets",
+        content=body.encode("utf-8"),
+        headers={"content-type": "application/json"},
+    )
+    assert resp.status_code == 422
+
+    ds_id = _create_dataset(api_client, f"ds-case-{bad_const}")
+    case_body = f'{{"name":"c1","metadata_json":{{"y":{bad_const}}}}}'
+    case_resp = api_client.post(
+        f"/api/datasets/{ds_id}/cases",
+        content=case_body.encode("utf-8"),
+        headers={"content-type": "application/json"},
+    )
+    assert case_resp.status_code == 422

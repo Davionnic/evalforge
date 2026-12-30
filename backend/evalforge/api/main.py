@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from evalforge import __version__
 from evalforge.api.routers import datasets, meta, prompts, runs
@@ -23,6 +27,18 @@ async def lifespan(_app: FastAPI):
         with factory() as db:
             await seed_demo_data(db, run_initial_evals=True)
     yield
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return repr(value)
+    if isinstance(value, Exception):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
 
 
 def create_app() -> FastAPI:
@@ -50,6 +66,12 @@ def create_app() -> FastAPI:
     app.include_router(prompts.router, prefix="/api")
     app.include_router(datasets.router, prefix="/api")
     app.include_router(runs.router, prefix="/api")
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": _json_safe(exc.errors())})
 
     return app
 
