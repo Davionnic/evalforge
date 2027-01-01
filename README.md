@@ -105,6 +105,13 @@ evalforge run-config examples/evalforge.yaml --fail-on-regression
 
 ---
 
+Comparison reports list case IDs missing from the candidate and newly added IDs.
+The regression gate fails if either run is incomplete (including deleted result
+records) or a baseline case is absent from the candidate. Added cases are not
+by themselves regressions; normal aggregate pass-rate and shared-case score
+checks still apply. After intentionally changing the test suite, rerun the
+baseline against it before treating the candidate comparison as a release gate.
+
 ## Running Tests & Linting
 
 ```bash

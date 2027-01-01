@@ -422,6 +422,18 @@ def _print_diff_and_gate(db, baseline_id: int, candidate_id: int, fail_on_regres
         f"Improvements: {report.improvements_count}"
     )
 
+    console.print(
+        f"Coverage: {len(report.case_diffs)} shared | "
+        f"{len(report.missing_candidate_case_ids)} missing from candidate | "
+        f"{len(report.added_candidate_case_ids)} added in candidate"
+    )
+    if report.missing_candidate_case_ids:
+        console.print(f"Missing case IDs: {report.missing_candidate_case_ids}", markup=False)
+    if report.added_candidate_case_ids:
+        console.print(f"Added case IDs: {report.added_candidate_case_ids}", markup=False)
+    if not report.baseline_complete or not report.candidate_complete:
+        console.print("[red]One or both runs have incomplete result coverage.[/red]")
+
     if fail_on_regression and report.has_regression:
         console.print("[red]Regression detected — failing CI gate.[/red]")
         raise typer.Exit(code=1)

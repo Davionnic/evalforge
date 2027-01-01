@@ -137,6 +137,10 @@ export interface RunComparison {
   unchanged_pass_count: number;
   unchanged_fail_count: number;
   has_regression: boolean;
+  missing_candidate_case_ids: number[];
+  added_candidate_case_ids: number[];
+  baseline_complete: boolean;
+  candidate_complete: boolean;
   case_diffs: CaseDiff[];
 }
 

@@ -123,6 +123,10 @@ class RunComparisonOut(BaseModel):
     unchanged_pass_count: int
     unchanged_fail_count: int
     has_regression: bool
+    missing_candidate_case_ids: list[int]
+    added_candidate_case_ids: list[int]
+    baseline_complete: bool
+    candidate_complete: bool
     case_diffs: list[CaseDiff]
 
 

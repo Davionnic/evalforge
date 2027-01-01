@@ -86,6 +86,11 @@ export function ComparePage({ runs }: ComparePageProps) {
     );
   };
 
+  const coverageBlocked = comparison && (
+    !comparison.baseline_complete || !comparison.candidate_complete ||
+    comparison.missing_candidate_case_ids.length > 0
+  );
+
   return (
     <div>
       <header className="page-header">
@@ -154,9 +159,13 @@ export function ComparePage({ runs }: ComparePageProps) {
                 <StatusBadge
                   variant={comparison.has_regression ? "fail" : "pass"}
                   label={
-                    comparison.has_regression
-                      ? `${comparison.regressions_count} Regression(s)`
-                      : "Safe to Ship"
+                    coverageBlocked
+                      ? "Incomplete Coverage"
+                      : comparison.has_regression
+                        ? comparison.regressions_count > 0
+                          ? comparison.regressions_count + " Regression(s)"
+                          : "Pass Rate Declined"
+                        : "Safe to Ship"
                   }
                 />
               </div>
@@ -183,6 +192,24 @@ export function ComparePage({ runs }: ComparePageProps) {
             </div>
           </section>
 
+          <section className="card" style={{ marginBottom: 14 }}>
+            <h2 className="card-title">Case Coverage</h2>
+            <p>{comparison.case_diffs.length} shared cases</p>
+            <p>
+              Missing from candidate: {comparison.missing_candidate_case_ids.length}
+              {comparison.missing_candidate_case_ids.length > 0 &&
+                " (IDs: " + comparison.missing_candidate_case_ids.join(", ") + ")"}
+            </p>
+            <p>
+              Added in candidate: {comparison.added_candidate_case_ids.length}
+              {comparison.added_candidate_case_ids.length > 0 &&
+                " (IDs: " + comparison.added_candidate_case_ids.join(", ") + ")"}
+            </p>
+            {(!comparison.baseline_complete || !comparison.candidate_complete) &&
+              <p className="alert-error">One or both runs have incomplete result coverage.</p>}
+            {coverageBlocked &&
+              <p>Re-run both experiments on the same case set before using the regression gate.</p>}
+          </section>
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             {comparison.case_diffs.map((diff) => {
               const badgeMap = {

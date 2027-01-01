@@ -53,6 +53,16 @@ def compare_runs(
     baseline_by_case = {r.test_case_id: r for r in baseline.results}
     candidate_by_case = {r.test_case_id: r for r in candidate.results}
     shared_ids = sorted(set(baseline_by_case) & set(candidate_by_case))
+    missing_ids = sorted(set(baseline_by_case) - set(candidate_by_case))
+    added_ids = sorted(set(candidate_by_case) - set(baseline_by_case))
+    baseline_complete = (
+        baseline.status == "completed"
+        and len(baseline.results) == len(baseline_by_case) == baseline.total_cases > 0
+    )
+    candidate_complete = (
+        candidate.status == "completed"
+        and len(candidate.results) == len(candidate_by_case) == candidate.total_cases > 0
+    )
 
     case_diffs: list[CaseDiff] = []
     regressions = 0
@@ -109,7 +119,15 @@ def compare_runs(
     p95_latency_delta = round(candidate.p95_latency_ms - baseline.p95_latency_ms, 2)
     cost_delta = round(candidate.total_cost_usd - baseline.total_cost_usd, 6)
 
-    has_regression = regressions > 0 or pass_rate_delta < -0.001
+    # A missing or incomplete run cannot establish a non-regression. New
+    # candidate-only cases are reported, but do not on their own block the gate.
+    has_regression = (
+        regressions > 0
+        or pass_rate_delta < -0.001
+        or bool(missing_ids)
+        or not baseline_complete
+        or not candidate_complete
+    )
 
     return RunComparisonOut(
         baseline=summarize_run(baseline),
@@ -124,5 +142,9 @@ def compare_runs(
         unchanged_pass_count=unchanged_pass,
         unchanged_fail_count=unchanged_fail,
         has_regression=has_regression,
+        missing_candidate_case_ids=missing_ids,
+        added_candidate_case_ids=added_ids,
+        baseline_complete=baseline_complete,
+        candidate_complete=candidate_complete,
         case_diffs=case_diffs,
     )
