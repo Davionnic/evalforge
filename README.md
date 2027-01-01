@@ -112,6 +112,21 @@ by themselves regressions; normal aggregate pass-rate and shared-case score
 checks still apply. After intentionally changing the test suite, rerun the
 baseline against it before treating the candidate comparison as a release gate.
 
+To keep a machine-readable regression artifact in CI, pass a new file path:
+
+```bash
+evalforge diff 1 3 --fail-on-regression --json-report regression.json
+evalforge run --dataset rag-policy-qa --prompt rag-policy-assistant \
+  --baseline-id 1 --fail-on-regression --json-report release-check.json
+```
+
+The UTF-8 JSON mirrors the comparison API (run summaries, case coverage,
+per-case outputs and scores, and `has_regression`). The ordinary terminal
+report remains available. A failed quality gate still exits 1 *after* saving
+the report; invalid comparisons or report-write errors exit 2. Report files
+must not already exist. Treat these artifacts as sensitive if evaluation
+cases, model outputs or grader settings contain private information.
+
 ## Running Tests & Linting
 
 ```bash

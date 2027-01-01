@@ -22,6 +22,7 @@ from evalforge.engine.comparator import compare_runs
 from evalforge.engine.runner import EvalRunner
 from evalforge.engine.seed import seed_demo_data_sync
 from evalforge.providers.base import ProviderError
+from evalforge.schemas.runs import RunComparisonOut
 
 app = typer.Typer(
     name="evalforge",
@@ -77,6 +78,18 @@ def _validate_pass_rate(value: object, label: str = "--min-pass-rate") -> float:
     if not math.isfinite(parsed) or not (0.0 <= parsed <= 1.0):
         raise ValueError(f"{label} must be a finite number between 0.0 and 1.0.")
     return parsed
+
+
+def _write_comparison_report(path: Path, report: RunComparisonOut) -> None:
+    """Write the same structured comparison as the API without overwriting files."""
+    payload = report.model_dump_json(indent=2) + "\n"
+    try:
+        with path.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(payload)
+    except OSError as exc:
+        console.print(f"Unable to write comparison report: {exc}", markup=False)
+        raise typer.Exit(code=2) from exc
+    console.print(f"Comparison report written to {path}", markup=False)
 
 
 def _ensure_db(db_url: str | None = None) -> None:
@@ -151,10 +164,17 @@ def run(
     name: str | None = typer.Option(None, "--name", help="Custom name for this evaluation run."),
     min_pass_rate: float | None = typer.Option(None, "--min-pass-rate", help="CI gate: fail with exit code 1 if pass rate < threshold (0..1)."),
     baseline_id: int | None = typer.Option(None, "--baseline-id", help="Compare against a baseline run ID after completion."),
+    json_report: Path | None = typer.Option(None, "--json-report", dir_okay=False, help="Write comparison JSON to a new file (requires --baseline-id)."),
     fail_on_regression: bool = typer.Option(False, "--fail-on-regression", help="Exit with code 1 if regressions vs baseline are detected."),
     db_url: str | None = typer.Option(None, "--db-url", help="Override database URL."),
 ) -> None:
     """Execute an evaluation run and optionally enforce CI pass-rate or regression gates."""
+    if json_report is not None and baseline_id is None:
+        console.print("[red]--json-report requires --baseline-id.[/red]")
+        raise typer.Exit(code=2)
+    if json_report is not None and json_report.exists():
+        console.print("Comparison report destination already exists.", markup=False)
+        raise typer.Exit(code=2)
     if min_pass_rate is not None:
         try:
             min_pass_rate = _validate_pass_rate(min_pass_rate)
@@ -223,6 +243,8 @@ def run(
         )
 
         if min_pass_rate is not None and eval_run.pass_rate < min_pass_rate:
+            if json_report is not None and baseline_id is not None:
+                _print_diff_and_gate(db, baseline_id, eval_run.id, False, json_report)
             console.print(
                 f"[red]CI Gate Failed: pass rate {eval_run.pass_rate:.2%} "
                 f"< required {min_pass_rate:.2%}.[/red]"
@@ -230,7 +252,7 @@ def run(
             raise typer.Exit(code=1)
 
         if baseline_id is not None:
-            _print_diff_and_gate(db, baseline_id, eval_run.id, fail_on_regression)
+            _print_diff_and_gate(db, baseline_id, eval_run.id, fail_on_regression, json_report)
 
 
 @app.command("run-config")
@@ -361,16 +383,23 @@ def run_config(
 def diff(
     baseline_id: int = typer.Argument(..., help="Baseline run ID."),
     candidate_id: int = typer.Argument(..., help="Candidate run ID."),
+    json_report: Path | None = typer.Option(None, "--json-report", dir_okay=False, help="Write comparison JSON to a new file."),
     fail_on_regression: bool = typer.Option(False, "--fail-on-regression", help="Exit 1 when regressions exist."),
     db_url: str | None = typer.Option(None, "--db-url", help="Override database URL."),
 ) -> None:
     """Compare a baseline run against a candidate run and highlight regressions."""
     _ensure_db(db_url)
     with get_session_factory()() as db:
-        _print_diff_and_gate(db, baseline_id, candidate_id, fail_on_regression)
+        _print_diff_and_gate(db, baseline_id, candidate_id, fail_on_regression, json_report)
 
 
-def _print_diff_and_gate(db, baseline_id: int, candidate_id: int, fail_on_regression: bool) -> None:
+def _print_diff_and_gate(
+    db,
+    baseline_id: int,
+    candidate_id: int,
+    fail_on_regression: bool,
+    json_report: Path | None = None,
+) -> None:
     def _load(run_id: int) -> EvalRun | None:
         return db.scalar(
             select(EvalRun)
@@ -392,6 +421,8 @@ def _print_diff_and_gate(db, baseline_id: int, candidate_id: int, fail_on_regres
         raise typer.Exit(code=2)
 
     report = compare_runs(baseline, candidate)
+    if json_report is not None:
+        _write_comparison_report(json_report, report)
 
     table = Table(title=f"Diff: Run #{baseline_id} → Run #{candidate_id}")
     table.add_column("Test Case", style="bold")
