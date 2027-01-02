@@ -154,6 +154,25 @@ async def test_llm_judge_mock_provider():
     assert res_nulls.score >= 0.9
 
 
+@pytest.mark.asyncio
+async def test_llm_judge_rejects_out_of_range_scores(monkeypatch):
+    from types import SimpleNamespace
+
+    for raw_reply in ('{"score": 45, "reason": "45/100"}', '{"score": -0.5, "reason": "bad"}'):
+        class _ReplyProvider:
+            async def generate(self, *args, _r=raw_reply, **kwargs):
+                return SimpleNamespace(content=_r)
+
+        monkeypatch.setattr(
+            "evalforge.graders.llm_judge.get_provider", lambda _name, p=_ReplyProvider(): p
+        )
+        judge = create_grader({"type": "llm_judge", "threshold": 0.0, "params": {"provider": "mock"}})
+        res = await judge.grade(GraderContext(rendered_prompt="q", actual_output="a"))
+        assert res.score == 0.0
+        assert res.passed is False
+        assert "between 0.0 and 1.0" in res.reason
+
+
 def test_create_grader_validates_config_shape_weight_and_threshold():
     from pydantic import ValidationError
 

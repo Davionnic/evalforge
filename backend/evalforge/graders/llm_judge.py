@@ -93,5 +93,7 @@ class LLMJudgeGrader(BaseGrader):
             return 0.0, "Judge score must be numeric.", False
         if not math.isfinite(score):
             return 0.0, "Judge score must be finite.", False
+        if not (0.0 <= score <= 1.0):
+            return 0.0, "Judge score must be between 0.0 and 1.0.", False
         reason = str(data.get("reason", "No rationale returned."))
         return score, reason, True
