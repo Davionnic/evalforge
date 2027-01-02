@@ -105,6 +105,33 @@ async def test_runner_and_regression_comparator(db_session: Session):
     assert reverse_diff.regressions_count >= 1
 
 
+def test_mock_provider_handles_boolean_subschema_properties():
+    from evalforge.providers.base import GenerationRequest
+    from evalforge.providers.mock_provider import MockLLMProvider
+
+    provider = MockLLMProvider()
+    req = GenerationRequest(
+        model="evalforge-frontier-v2",
+        system_prompt="Return JSON.",
+        user_prompt="Extract fields.",
+        metadata={
+            "expected_schema": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}, "extra": True, "denied": False},
+            }
+        },
+    )
+    import asyncio
+    import json
+
+    resp = asyncio.run(provider.generate(req))
+    parsed = json.loads(resp.content)
+    assert isinstance(parsed, dict)
+    assert "name" in parsed
+    assert "extra" in parsed
+    assert "denied" not in parsed
+
+
 def test_compare_runs_flags_score_drop_on_still_passing_case():
     from datetime import datetime
     from types import SimpleNamespace

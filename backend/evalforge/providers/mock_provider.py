@@ -148,6 +148,10 @@ class MockLLMProvider(LLMProvider):
 
         if not parsed and expected_schema and isinstance(expected_schema.get("properties"), dict):
             for key, prop in expected_schema["properties"].items():
+                if not isinstance(prop, dict):
+                    if prop is True:
+                        parsed[key] = "unknown"
+                    continue
                 ptype = prop.get("type", "string")
                 if ptype == "number" or ptype == "integer":
                     parsed[key] = 0
