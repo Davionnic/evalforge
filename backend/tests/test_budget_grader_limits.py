@@ -68,3 +68,28 @@ def test_run_with_invalid_budget_completes_instead_of_500(api_client: TestClient
     assert body["status"] == "completed"
     assert body["results"][0]["passed"] is False
     assert [r["status"] for r in api_client.get("/api/runs").json()] == ["completed"]
+
+
+@pytest.mark.parametrize("bad_param", ['{"max_ms": NaN}', '{"nested": [Infinity]}'])
+def test_create_run_rejects_non_finite_grader_params(api_client: TestClient, bad_param: str):
+    prompt = api_client.post(
+        "/api/prompts",
+        json={"slug": "nan-params", "name": "NaN", "user_template": "{{ question }}"},
+    ).json()
+    dataset = api_client.post(
+        "/api/datasets",
+        json={"name": "nan-ds", "cases": [{"name": "c1", "input_vars": {"question": "hi"}}]},
+    ).json()
+    raw = (
+        f'{{"name":"bad-run","dataset_id":{dataset["id"]},"prompt_id":{prompt["id"]},'
+        f'"graders":[{{"type":"latency_budget","params":{bad_param}}}]}}'
+    )
+    resp = api_client.post(
+        "/api/runs",
+        content=raw.encode("utf-8"),
+        headers={"content-type": "application/json"},
+    )
+    assert resp.status_code == 422
+    assert api_client.get("/api/runs").status_code == 200
+    assert api_client.get("/api/runs").json() == []
+    assert api_client.get("/api/meta/overview").status_code == 200

@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from evalforge.schemas.datasets import _assert_finite
 
 
 class GraderConfig(BaseModel):
@@ -14,6 +16,12 @@ class GraderConfig(BaseModel):
     weight: float = Field(default=1.0, gt=0.0, allow_inf_nan=False)
     threshold: float = Field(default=0.7, ge=0.0, le=1.0, allow_inf_nan=False)
     params: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("params")
+    @classmethod
+    def _reject_non_finite_params(cls, value: dict[str, Any]) -> dict[str, Any]:
+        _assert_finite(value)
+        return value
 
 
 class GraderScoreOut(BaseModel):
